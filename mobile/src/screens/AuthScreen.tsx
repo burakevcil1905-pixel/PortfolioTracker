@@ -103,23 +103,23 @@ export const AuthScreen: React.FC = () => {
     setOauthNotice({
       provider: 'Google',
       message:
-        'Google OIDC doğrulaması backend tarafında kriptografik JWKS kontrolüyle hazırdır. Aktifleştirmek için Render ortam değişkenlerine GOOGLE_CLIENT_ID ve GOOGLE_CLIENT_SECRET eklemeniz yeterlidir. Şimdilik e-posta ve şifre ile saniyeler içinde güvenli hesap oluşturabilirsiniz.',
+        `Google OAuth 2.0 + JWKS doğrulaması backend'de hazırdır. Aktifleştirmek için Google Cloud Console'dan ücretsiz OAuth Client oluşturup Render → Environment bölümüne GOOGLE_CLIENT_ID ve GOOGLE_CLIENT_SECRET ekleyin.\n\nAuthorized Redirect URI:\n${API_BASE_URL}/api/auth/google/callback`,
     });
   };
 
   const handleApplePress = () => {
-    if (providers.apple) {
-      setOauthNotice({
-        provider: 'Apple',
-        message:
-          'Apple Sign-In sunucuda JWKS RS256 doğrulamasıyla aktiftir. iOS native derlemesinde (EAS Build / TestFlight) doğrudan Face ID / Touch ID ile çalışır.',
-      });
+    if (providers.appleWebFlow && Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.location.href = `${API_BASE_URL}/api/auth/apple/start`;
+      return;
+    }
+    if (providers.appleWebFlow) {
+      void Linking.openURL(`${API_BASE_URL}/api/auth/apple/start`);
       return;
     }
     setOauthNotice({
       provider: 'Apple',
       message:
-        'Apple Sign-In backend tarafında Apple Public JWKS imza doğrulamasıyla hazırdır. Aktifleştirmek için Apple Developer Service/Bundle ID bilgisini Render ortam değişkenlerine APPLE_CLIENT_ID olarak eklemeniz yeterlidir. Şimdilik e-posta ile anında güvenli hesap açabilirsiniz.',
+        `Apple Sign-In (Web + iOS) backend tarafında Apple JWKS RS256 doğrulamasıyla hazırdır. Aktifleştirmek için Apple Developer Services ID değerini Render ortam değişkenlerine APPLE_CLIENT_ID olarak ekleyin.\n\nReturn URL:\n${API_BASE_URL}/api/auth/apple/callback`,
     });
   };
 

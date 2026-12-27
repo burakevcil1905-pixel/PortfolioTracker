@@ -240,6 +240,7 @@ export interface AuthProviders {
   google: boolean;
   googleWebFlow: boolean;
   apple: boolean;
+  appleWebFlow: boolean;
 }
 
 export interface SecurityAuditLog {

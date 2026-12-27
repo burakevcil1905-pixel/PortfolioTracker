@@ -37,8 +37,9 @@ app.use(
       if (!origin) return callback(null, true); // Native iOS/Android apps & same-origin
       const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\.\d+\.\d+)(:\d+)?$/.test(origin);
       const isRender = /^https:\/\/[a-z0-9-]+\.onrender\.com$/.test(origin);
+      const isOAuthProvider = origin === 'https://appleid.apple.com' || origin === 'https://accounts.google.com';
       const isAllowed = config.allowedOrigins.includes(origin) || origin === config.publicBaseUrl;
-      if (isLocal || isRender || isAllowed) {
+      if (isLocal || isRender || isOAuthProvider || isAllowed) {
         return callback(null, true);
       }
       return callback(new Error('CORS blocked'));
@@ -50,8 +51,9 @@ app.use(
 );
 
 app.use(compression());
-// Strict JSON payload limit (DoS protection) + Prototype pollution guard
+// Strict JSON & form_post (Apple Sign-In callback) payload limits + Prototype pollution guard
 app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: false, limit: '50kb' }));
 app.use(sanitizeBodyGuard);
 
 // Global API rate limit: 150 req / min per IP

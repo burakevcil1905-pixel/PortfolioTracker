@@ -75,6 +75,7 @@ authRouter.get('/providers', (_req, res) => {
     google: Boolean(config.googleClientId),
     googleWebFlow: Boolean(config.googleClientId && config.googleClientSecret),
     apple: Boolean(config.appleClientId),
+    appleWebFlow: Boolean(config.appleClientId),
   });
 });
 
@@ -527,5 +528,97 @@ authRouter.post('/oauth/apple', authRateLimit, async (req, res) => {
   } catch (err) {
     console.error('[POST /api/auth/oauth/apple]', err);
     res.status(500).json({ error: 'Apple girişi tamamlanamadı.' });
+  }
+});
+
+/**
+ * GET /api/auth/apple/start -> Apple Sign-In Web OAuth2 (OIDC response_type=code id_token, form_post)
+ */
+authRouter.get('/apple/start', (req, res) => {
+  if (!config.appleClientId) {
+    res.status(503).json({
+      code: 'OAUTH_NOT_CONFIGURED',
+      error: 'Apple Web girişi için sunucuda APPLE_CLIENT_ID (Services ID) tanımlanmalıdır.',
+    });
+    return;
+  }
+
+  const state = crypto.randomBytes(24).toString('base64url');
+  const nonce = crypto.randomBytes(16).toString('base64url');
+  const baseUrl = config.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
+  oauthStateStore.set(state, { createdAt: Date.now(), returnTo: baseUrl });
+
+  for (const [k, v] of oauthStateStore.entries()) {
+    if (Date.now() - v.createdAt > 5 * 60_000) oauthStateStore.delete(k);
+  }
+
+  const redirectUri = `${baseUrl}/api/auth/apple/callback`;
+  const authUrl = new URL('https://appleid.apple.com/auth/authorize');
+  authUrl.searchParams.set('client_id', config.appleClientId);
+  authUrl.searchParams.set('redirect_uri', redirectUri);
+  authUrl.searchParams.set('response_type', 'code id_token');
+  authUrl.searchParams.set('response_mode', 'form_post');
+  authUrl.searchParams.set('scope', 'name email');
+  authUrl.searchParams.set('state', state);
+  authUrl.searchParams.set('nonce', nonce);
+
+  res.redirect(authUrl.toString());
+});
+
+/**
+ * POST /api/auth/apple/callback -> Receives Apple's form_post callback, verifies state & RS256 JWKS signature
+ */
+authRouter.post('/apple/callback', async (req, res) => {
+  try {
+    const idToken = typeof req.body?.id_token === 'string' ? req.body.id_token : '';
+    const state = typeof req.body?.state === 'string' ? req.body.state : '';
+
+    const stored = oauthStateStore.get(state);
+    oauthStateStore.delete(state);
+    if (!stored || Date.now() - stored.createdAt > 5 * 60_000 || !idToken) {
+      res.status(400).send('Apple OAuth güvenlik doğrulaması (state) geçersiz veya süresi doldu.');
+      return;
+    }
+
+    const verified = await verifyOidcIdToken(idToken, {
+      jwksUrl: 'https://appleid.apple.com/auth/keys',
+      validIssuers: ['https://appleid.apple.com'],
+      expectedAudience: config.appleClientId,
+    });
+    if (!verified) {
+      res.status(401).send('Apple kimlik imzası doğrulanamadı.');
+      return;
+    }
+
+    // Apple sends name JSON only on the user's very first sign-in
+    let appleFullName = '';
+    if (typeof req.body?.user === 'string') {
+      try {
+        const parsed = JSON.parse(req.body.user) as { name?: { firstName?: string; lastName?: string } };
+        appleFullName = [parsed.name?.firstName, parsed.name?.lastName].filter(Boolean).join(' ').trim();
+      } catch {
+        // ignore malformed user JSON
+      }
+    }
+
+    const user = findOrCreateOAuthUser('apple', {
+      sub: verified.sub,
+      email: verified.email,
+      name: appleFullName || verified.name,
+    });
+
+    const ip = getClientIp(req);
+    const ua = String(req.headers['user-agent'] || 'Bilinmiyor');
+    dbRepo.addAuditLog(user.id, 'APPLE_GIRIS', maskIp(ip), ua);
+
+    const session = issueSession(user, ip, ua);
+    const hashParams = new URLSearchParams({
+      oauth_access: session.accessToken,
+      oauth_refresh: session.refreshToken,
+    });
+    res.redirect(`${stored.returnTo}/#${hashParams.toString()}`);
+  } catch (err) {
+    console.error('[POST /api/auth/apple/callback]', err);
+    res.status(500).send('Apple girişi sırasında hata oluştu.');
   }
 });

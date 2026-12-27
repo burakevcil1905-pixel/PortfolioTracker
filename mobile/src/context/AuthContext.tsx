@@ -30,6 +30,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     google: false,
     googleWebFlow: false,
     apple: false,
+    appleWebFlow: false,
   });
 
   const clearLocalSession = useCallback(async () => {
