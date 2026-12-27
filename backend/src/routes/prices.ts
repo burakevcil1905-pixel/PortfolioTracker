@@ -1,17 +1,24 @@
 import { Router } from 'express';
 import { getBatchQuotes, getLiveFxRates, priceCache, searchSymbols } from '../services/marketData.js';
 import { telemetry } from '../services/cache.js';
+import { requireAuth, sanitizeSymbol, sanitizeText } from '../security/middleware.js';
 import { AssetCategory, CurrencyCode } from '../types/index.js';
 
 export const pricesRouter = Router();
+pricesRouter.use(requireAuth);
 
-/**
- * POST /api/prices/batch
- * Fetch live prices for many symbols in one batched call
- */
 pricesRouter.post('/batch', async (req, res) => {
   try {
-    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items.slice(0, 60) : [];
+    const items = rawItems
+      .map((i: Record<string, unknown>) => ({
+        symbol: sanitizeSymbol(i?.symbol),
+        category: (i?.category as AssetCategory) || 'stock',
+        currency: (i?.currency as CurrencyCode) || 'USD',
+        manualPrice: typeof i?.manualPrice === 'number' ? i.manualPrice : undefined,
+      }))
+      .filter((i: { symbol: string }) => i.symbol.length > 0);
+
     const forceRefresh = Boolean(req.body?.forceRefresh);
     const quotesMap = await getBatchQuotes(items, { forceRefresh });
     const quotes: Record<string, unknown> = {};
@@ -27,15 +34,12 @@ pricesRouter.post('/batch', async (req, res) => {
   }
 });
 
-/**
- * GET /api/prices/batch?symbols=BTC,ETH,AAPL,THYAO.IS,XAU_GRAM,USD
- */
 pricesRouter.get('/batch', async (req, res) => {
   try {
     const raw = String(req.query.symbols || 'BTC,ETH,AAPL,THYAO.IS,XAU_GRAM,USD,EUR');
     const symbols = raw
       .split(',')
-      .map((s) => s.trim().toUpperCase())
+      .map((s) => sanitizeSymbol(s))
       .filter(Boolean)
       .slice(0, 60);
 
@@ -69,12 +73,9 @@ pricesRouter.get('/batch', async (req, res) => {
   }
 });
 
-/**
- * GET /api/prices/search?q=apple&category=stock
- */
 pricesRouter.get('/search', async (req, res) => {
   try {
-    const q = String(req.query.q || '');
+    const q = sanitizeText(req.query.q, 40);
     const category = req.query.category as AssetCategory | undefined;
     const results = await searchSymbols(q, category);
     res.json({ results });
@@ -84,9 +85,6 @@ pricesRouter.get('/search', async (req, res) => {
   }
 });
 
-/**
- * GET /api/prices/fx
- */
 pricesRouter.get('/fx', async (_req, res) => {
   try {
     const fx = await getLiveFxRates();
@@ -109,10 +107,6 @@ pricesRouter.get('/fx', async (_req, res) => {
   }
 });
 
-/**
- * GET /api/prices/telemetry
- * Exposes live cache hit rate, batch latency, single-flight coalescing, and WebSocket metrics
- */
 pricesRouter.get('/telemetry', (_req, res) => {
   res.json(telemetry.getSnapshot(priceCache));
 });

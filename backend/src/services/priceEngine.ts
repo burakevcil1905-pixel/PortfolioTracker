@@ -1,9 +1,10 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import type { Server as HttpServer } from 'http';
+import type { Server as HttpServer, IncomingMessage } from 'http';
 import { config } from '../config.js';
 import { dbRepo } from '../db/database.js';
 import { getBatchQuotes, getLiveFxRates } from './marketData.js';
 import { telemetry } from './cache.js';
+import { verifyAccessToken } from '../security/crypto.js';
 import { PriceAlert, PriceQuote } from '../types/index.js';
 
 interface WsMessage {
@@ -12,6 +13,10 @@ interface WsMessage {
   quotes?: Record<string, PriceQuote>;
   fx?: { USD_TRY: number; EUR_TRY: number; GBP_TRY: number };
   alert?: PriceAlert;
+}
+
+interface AuthenticatedSocket extends WebSocket {
+  userId?: string;
 }
 
 class RealTimePriceEngine {
@@ -24,10 +29,19 @@ class RealTimePriceEngine {
   attach(server: HttpServer) {
     this.wss = new WebSocketServer({ server, path: '/ws/prices' });
 
-    this.wss.on('connection', async (ws) => {
+    this.wss.on('connection', async (ws: AuthenticatedSocket, req: IncomingMessage) => {
+      // Strictly authenticate WebSocket connection using verified JWT access token
+      const token = this.extractWsToken(req);
+      const payload = token ? verifyAccessToken(token) : null;
+      if (!payload) {
+        ws.close(4401, 'Unauthorized');
+        return;
+      }
+
+      ws.userId = payload.sub;
       telemetry.activeWsClients = this.wss?.clients.size ?? 0;
 
-      // Immediately push current cached snapshot to newly connected client
+      // Immediately push current cached public market snapshot to authenticated client
       try {
         const fx = await getLiveFxRates();
         const quotesObj: Record<string, PriceQuote> = {};
@@ -59,6 +73,19 @@ class RealTimePriceEngine {
     }, config.priceRefreshIntervalMs);
   }
 
+  private extractWsToken(req: IncomingMessage): string | null {
+    try {
+      const url = new URL(req.url || '/', 'http://localhost');
+      const fromQuery = url.searchParams.get('token');
+      if (fromQuery) return fromQuery;
+      const auth = req.headers.authorization;
+      if (auth?.startsWith('Bearer ')) return auth.slice(7).trim();
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
   stop() {
     if (this.timer) clearInterval(this.timer);
     if (this.wss) this.wss.close();
@@ -68,29 +95,20 @@ class RealTimePriceEngine {
     if (this.isTicking) return;
     this.isTicking = true;
     try {
-      const assets = dbRepo.getAllAssets();
-      const watchlist = dbRepo.getWatchlist();
-      const alerts = dbRepo.getAlerts().filter((a) => a.active && !a.triggered);
+      const distinctSymbols = dbRepo.getDistinctSymbolsForEngine();
+      const alerts = dbRepo.getActiveAlertsForEngine();
 
-      // Deduplicate all symbols across portfolio assets + watchlist + active alerts + major benchmarks
       const uniqueMap = new Map<
         string,
-        { symbol: string; category: (typeof assets)[number]['category']; currency: (typeof assets)[number]['currency']; manualPrice?: number }
+        { symbol: string; category: (typeof distinctSymbols)[number]['category']; currency: (typeof distinctSymbols)[number]['currency'] }
       >();
 
-      for (const a of assets) {
-        uniqueMap.set(a.symbol.toUpperCase(), {
-          symbol: a.symbol.toUpperCase(),
-          category: a.category,
-          currency: a.currency,
-          manualPrice: a.manualPrice,
+      for (const s of distinctSymbols) {
+        uniqueMap.set(s.symbol.toUpperCase(), {
+          symbol: s.symbol.toUpperCase(),
+          category: s.category,
+          currency: s.currency,
         });
-      }
-      for (const w of watchlist) {
-        const sym = w.symbol.toUpperCase();
-        if (!uniqueMap.has(sym)) {
-          uniqueMap.set(sym, { symbol: sym, category: w.category, currency: w.currency });
-        }
       }
       for (const al of alerts) {
         const sym = al.symbol.toUpperCase();
@@ -98,11 +116,12 @@ class RealTimePriceEngine {
           uniqueMap.set(sym, { symbol: sym, category: 'stock', currency: al.currency });
         }
       }
-      // Always track USD, EUR, XAU_GRAM for currency converter & header
+      // Core public market benchmarks
       for (const core of [
         { symbol: 'USD', category: 'forex' as const, currency: 'TRY' as const },
         { symbol: 'EUR', category: 'forex' as const, currency: 'TRY' as const },
         { symbol: 'XAU_GRAM', category: 'gold_commodity' as const, currency: 'TRY' as const },
+        { symbol: 'BTC', category: 'crypto' as const, currency: 'USD' as const },
       ]) {
         if (!uniqueMap.has(core.symbol)) uniqueMap.set(core.symbol, core);
       }
@@ -110,7 +129,6 @@ class RealTimePriceEngine {
       const quotes = await getBatchQuotes(Array.from(uniqueMap.values()), { forceRefresh });
       const fx = await getLiveFxRates();
 
-      // Compute delta payload: ONLY include symbols whose price changed (or first broadcast)
       const delta: Record<string, PriceQuote> = {};
       for (const [sym, q] of quotes.entries()) {
         this.latestQuotes.set(sym, q);
@@ -121,7 +139,7 @@ class RealTimePriceEngine {
         }
       }
 
-      // Evaluate live price alerts
+      // Evaluate live price alerts — route triggered alert EXCLUSIVELY to its owner's WebSocket(s)!
       for (const alert of alerts) {
         const q = quotes.get(alert.symbol.toUpperCase());
         if (!q) continue;
@@ -129,18 +147,19 @@ class RealTimePriceEngine {
           (alert.condition === 'above' && q.price >= alert.targetPrice) ||
           (alert.condition === 'below' && q.price <= alert.targetPrice);
         if (hit) {
-          dbRepo.markAlertTriggered(alert.id);
-          this.broadcast({
+          dbRepo.markAlertTriggeredByEngine(alert.id);
+          const { userId, ...publicAlert } = alert;
+          this.sendToUser(userId, {
             type: 'alert_triggered',
             timestamp: new Date().toISOString(),
-            alert: { ...alert, triggered: true, triggeredAt: new Date().toISOString() },
+            alert: { ...publicAlert, triggered: true, triggeredAt: new Date().toISOString() },
           });
         }
       }
 
       if (Object.keys(delta).length > 0) {
         telemetry.lastBroadcastAt = new Date().toISOString();
-        this.broadcast({
+        this.broadcastPublicMarket({
           type: 'delta',
           timestamp: telemetry.lastBroadcastAt,
           quotes: delta,
@@ -154,11 +173,21 @@ class RealTimePriceEngine {
     }
   }
 
-  private broadcast(message: WsMessage) {
+  private broadcastPublicMarket(message: WsMessage) {
     if (!this.wss || this.wss.clients.size === 0) return;
     const payload = JSON.stringify(message);
-    for (const client of this.wss.clients) {
-      if (client.readyState === WebSocket.OPEN) {
+    for (const client of this.wss.clients as Set<AuthenticatedSocket>) {
+      if (client.readyState === WebSocket.OPEN && client.userId) {
+        client.send(payload);
+      }
+    }
+  }
+
+  private sendToUser(targetUserId: string, message: WsMessage) {
+    if (!this.wss || this.wss.clients.size === 0) return;
+    const payload = JSON.stringify(message);
+    for (const client of this.wss.clients as Set<AuthenticatedSocket>) {
+      if (client.readyState === WebSocket.OPEN && client.userId === targetUserId) {
         client.send(payload);
       }
     }

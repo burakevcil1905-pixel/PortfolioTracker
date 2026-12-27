@@ -6,12 +6,14 @@ type StatusListener = (connected: boolean, lastSync: string | null) => void;
 type AlertListener = (alert: PriceAlert) => void;
 
 /**
- * WebSocket real-time delta price stream client with:
+ * Authenticated WebSocket real-time delta price stream client with:
+ * - JWT token authentication on handshake
  * - Automatic exponential backoff reconnection
- * - 500ms micro-batch tick coalescing so high-frequency ticks never cause React re-render storms
+ * - 500ms micro-batch tick coalescing
  */
 class RealtimePriceClient {
   private ws: WebSocket | null = null;
+  private accessToken: string | null = null;
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -26,21 +28,45 @@ class RealtimePriceClient {
   private lastSync: string | null = null;
   private started = false;
 
-  start() {
-    if (this.started) return;
+  start(accessToken: string) {
+    this.accessToken = accessToken;
+    if (this.started) {
+      this.reconnectWithNewToken();
+      return;
+    }
     this.started = true;
     this.connect();
   }
 
+  updateToken(accessToken: string) {
+    this.accessToken = accessToken;
+    if (this.started && !this.connected) {
+      this.reconnectWithNewToken();
+    }
+  }
+
   stop() {
     this.started = false;
+    this.accessToken = null;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.pendingBatch = {};
     if (this.ws) {
       this.ws.close();
       this.ws = null;
     }
     this.setStatus(false);
+  }
+
+  private reconnectWithNewToken() {
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    if (this.ws) {
+      this.ws.onclose = null;
+      this.ws.close();
+      this.ws = null;
+    }
+    this.reconnectAttempts = 0;
+    this.connect();
   }
 
   subscribeQuotes(listener: QuoteBatchListener): () => void {
@@ -66,9 +92,10 @@ class RealtimePriceClient {
   }
 
   private connect() {
-    if (!this.started) return;
+    if (!this.started || !this.accessToken) return;
     try {
-      this.ws = new WebSocket(WS_BASE_URL);
+      const url = `${WS_BASE_URL}?token=${encodeURIComponent(this.accessToken)}`;
+      this.ws = new WebSocket(url);
 
       this.ws.onopen = () => {
         this.reconnectAttempts = 0;
@@ -98,8 +125,12 @@ class RealtimePriceClient {
         this.setStatus(false);
       };
 
-      this.ws.onclose = () => {
+      this.ws.onclose = (ev) => {
         this.setStatus(false);
+        if (ev.code === 4401) {
+          // Do not spin-loop on unauthorized token
+          return;
+        }
         this.scheduleReconnect();
       };
     } catch {
@@ -121,7 +152,7 @@ class RealtimePriceClient {
   }
 
   private scheduleReconnect() {
-    if (!this.started) return;
+    if (!this.started || !this.accessToken) return;
     const delay = Math.min(15000, 1500 * Math.pow(1.6, this.reconnectAttempts));
     this.reconnectAttempts++;
     this.reconnectTimer = setTimeout(() => this.connect(), delay);

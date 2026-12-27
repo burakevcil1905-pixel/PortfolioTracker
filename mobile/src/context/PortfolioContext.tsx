@@ -51,7 +51,6 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       })
       .catch(() => {});
 
-    realtimeClient.start();
     const unsubQuotes = realtimeClient.subscribeQuotes((batch, fx) => {
       setLiveQuotes((prev) => ({ ...prev, ...batch }));
       if (fx) setFxRates(fx);
@@ -68,7 +67,6 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       unsubQuotes();
       unsubStatus();
       unsubAlert();
-      realtimeClient.stop();
     };
   }, []);
 

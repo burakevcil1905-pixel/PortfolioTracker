@@ -16,4 +16,13 @@ export const config = {
   dbPath: process.env.DB_PATH
     ? path.resolve(process.env.DB_PATH)
     : path.resolve(process.cwd(), 'data', 'portfolio.sqlite'),
+  // Security & OAuth configuration
+  allowedOrigins: (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+  appleClientId: process.env.APPLE_CLIENT_ID || '',
+  publicBaseUrl: (process.env.PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, ''),
 };

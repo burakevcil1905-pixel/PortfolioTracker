@@ -182,6 +182,22 @@ export interface WealthGoal {
   createdAt: string;
 }
 
+export interface UserPublic {
+  id: string;
+  email: string;
+  name: string;
+  authProvider: 'local' | 'google' | 'apple';
+  createdAt: string;
+}
+
+export interface SecurityAuditLog {
+  id: string;
+  event: string;
+  ipMasked: string;
+  userAgent: string;
+  createdAt: string;
+}
+
 export interface WatchlistItem {
   id: string;
   symbol: string;

@@ -6,21 +6,22 @@ import { SwrCache } from './cache.js';
 
 const briefingCache = new SwrCache<AIBriefing>(20);
 
-function getActiveGeminiKey(): string {
-  return dbRepo.getSetting('geminiApiKey') || config.geminiApiKey || '';
+function getActiveGeminiKey(userId: string): string {
+  return dbRepo.getUserSetting(userId, 'geminiApiKey') || config.geminiApiKey || '';
 }
 
 /**
- * Generates an AI Daily Portfolio News Briefing tailored to the user's current holdings.
- * Uses Google Gemini API if configured; otherwise runs our structured NLP synthesis engine
- * directly over today's live fetched news and real-time portfolio moves.
+ * Generates an AI Daily Portfolio News Briefing tailored to the authenticated user's holdings.
+ * Cache key is strictly isolated per userId so zero briefing data ever leaks across users.
  */
 export async function generateDailyAIBriefing(
+  userId: string,
   holdings: EnrichedAsset[],
   articles: NewsArticle[],
   forceRefresh = false
 ): Promise<AIBriefing> {
-  const sig = `${holdings.map((h) => h.symbol).sort().join(',')}:${articles.slice(0, 8).map((a) => a.id).join(',')}:${getActiveGeminiKey() ? 'gem' : 'nlp'}`;
+  const apiKey = getActiveGeminiKey(userId);
+  const sig = `${userId}:${holdings.map((h) => h.symbol).sort().join(',')}:${articles.slice(0, 8).map((a) => a.id).join(',')}:${apiKey ? 'gem' : 'nlp'}`;
   const cacheKey = `BRIEF:${crypto.createHash('md5').update(sig).digest('hex')}`;
 
   if (!forceRefresh) {
@@ -28,7 +29,6 @@ export async function generateDailyAIBriefing(
     if (cached?.isFresh) return cached.value;
   }
 
-  const apiKey = getActiveGeminiKey();
   let briefing: AIBriefing | null = null;
 
   if (apiKey && articles.length > 0) {

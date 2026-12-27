@@ -12,5 +12,15 @@ services:
         value: "4000"
       - key: PRICE_REFRESH_INTERVAL_MS
         value: "15000"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ENCRYPTION_KEY
+        generateValue: true
       - key: GEMINI_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: APPLE_CLIENT_ID
         sync: false

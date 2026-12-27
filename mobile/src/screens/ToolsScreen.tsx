@@ -14,16 +14,24 @@ import { PriceAlert, TelemetryStats, WealthGoal } from '../types';
 import { theme } from '../theme/theme';
 import { api } from '../services/api';
 import { usePortfolio } from '../context/PortfolioContext';
-import { formatMoney } from '../utils/format';
+import { useAuth } from '../context/AuthContext';
+import { formatMoney, formatRelativeTime } from '../utils/format';
 
 export const ToolsScreen: React.FC = () => {
   const { currency, privacyMode, fxRates, liveQuotes, wsConnected } = usePortfolio();
+  const { user, auditLogs, logout, logoutAll, refreshProfile, applySession } = useAuth();
 
   const [alerts, setAlerts] = useState<PriceAlert[]>([]);
   const [goals, setGoals] = useState<WealthGoal[]>([]);
   const [telemetry, setTelemetry] = useState<TelemetryStats | null>(null);
   const [geminiConfigured, setGeminiConfigured] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Change password state
+  const [showPwdForm, setShowPwdForm] = useState(false);
+  const [curPwd, setCurPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [pwdMsg, setPwdMsg] = useState<{ text: string; isErr?: boolean } | null>(null);
 
   // Quick Converter State
   const [convAmount, setConvAmount] = useState('1000');
@@ -53,12 +61,29 @@ export const ToolsScreen: React.FC = () => {
       setGoals(gl.items);
       setTelemetry(tel);
       setGeminiConfigured(set.geminiApiKeyConfigured);
+      void refreshProfile();
     } catch (e) {
       console.warn('[ToolsScreen] error:', e);
     } finally {
       setRefreshing(false);
     }
-  }, [currency]);
+  }, [currency, refreshProfile]);
+
+  const handleChangePassword = async () => {
+    setPwdMsg(null);
+    if (!curPwd || !newPwd) return;
+    try {
+      const newSession = await api.changePassword(curPwd, newPwd);
+      await applySession(newSession);
+      setCurPwd('');
+      setNewPwd('');
+      setShowPwdForm(false);
+      setPwdMsg({ text: 'Şifreniz güncellendi ve diğer cihaz oturumları kapatıldı.' });
+      void refreshProfile();
+    } catch (e: unknown) {
+      setPwdMsg({ text: e instanceof Error ? e.message : 'Şifre değiştirilemedi.', isErr: true });
+    }
+  };
 
   useEffect(() => {
     void loadTools();
@@ -123,8 +148,110 @@ export const ToolsScreen: React.FC = () => {
           />
         }
       >
-        <Text style={styles.title}>Araçlar & Kontrol</Text>
-        <Text style={styles.subtitle}>Fiyat alarmları, finansal hedefler, döviz çevirici ve canlı sistem metrikleri</Text>
+        <Text style={styles.title}>Araçlar & Güvenlik</Text>
+        <Text style={styles.subtitle}>Hesap güvenliği, fiyat alarmları, hedefler ve canlı telemetri</Text>
+
+        {/* 0. Account Profile & Cyber Security Card */}
+        {user && (
+          <View style={styles.card}>
+            <View style={styles.profileRow}>
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>
+                  {user.name
+                    .split(' ')
+                    .map((w) => w[0])
+                    .join('')
+                    .toUpperCase()
+                    .slice(0, 2)}
+                </Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.profileName}>{user.name}</Text>
+                <Text style={styles.profileEmail}>{user.email}</Text>
+              </View>
+              <View style={styles.secBadge}>
+                <Ionicons name="shield-checkmark" size={13} color={theme.colors.primary} />
+                <Text style={styles.secBadgeText}>İZOLASYON AKTİF</Text>
+              </View>
+            </View>
+
+            <View style={styles.secActionsRow}>
+              {user.authProvider === 'local' && (
+                <TouchableOpacity
+                  style={styles.secOutlineBtn}
+                  onPress={() => setShowPwdForm((v) => !v)}
+                >
+                  <Ionicons name="key-outline" size={15} color={theme.colors.text} />
+                  <Text style={styles.secOutlineText}>Şifre Değiştir</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                style={styles.secOutlineBtn}
+                onPress={() => void logoutAll()}
+              >
+                <Ionicons name="phone-portrait-outline" size={15} color={theme.colors.gold} />
+                <Text style={[styles.secOutlineText, { color: theme.colors.gold }]}>
+                  Tüm Cihazlar
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.logoutBtn}
+                onPress={() => void logout()}
+              >
+                <Ionicons name="log-out-outline" size={15} color={theme.colors.danger} />
+                <Text style={styles.logoutText}>Çıkış</Text>
+              </TouchableOpacity>
+            </View>
+
+            {showPwdForm && (
+              <View style={{ marginTop: 10, gap: 8 }}>
+                <TextInput
+                  style={styles.input}
+                  value={curPwd}
+                  onChangeText={setCurPwd}
+                  placeholder="Mevcut şifre"
+                  placeholderTextColor={theme.colors.textMuted}
+                  secureTextEntry
+                />
+                <TextInput
+                  style={styles.input}
+                  value={newPwd}
+                  onChangeText={setNewPwd}
+                  placeholder="Yeni şifre (8+ karakter, büyük/küçük harf, rakam)"
+                  placeholderTextColor={theme.colors.textMuted}
+                  secureTextEntry
+                />
+                <TouchableOpacity style={styles.saveKeyBtn} onPress={() => void handleChangePassword()}>
+                  <Text style={[styles.saveKeyText, { textAlign: 'center' }]}>Şifreyi Güncelle</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+            {pwdMsg && (
+              <Text
+                style={[
+                  styles.savedMsg,
+                  pwdMsg.isErr && { color: theme.colors.danger },
+                ]}
+              >
+                {pwdMsg.text}
+              </Text>
+            )}
+
+            {auditLogs.length > 0 && (
+              <View style={styles.auditBox}>
+                <Text style={styles.auditTitle}>Son Güvenlik Kayıtlarınız</Text>
+                {auditLogs.slice(0, 3).map((log) => (
+                  <View key={log.id} style={styles.auditRow}>
+                    <Text style={styles.auditEvent}>{log.event.replace(/_/g, ' ')}</Text>
+                    <Text style={styles.auditMeta}>
+                      IP: {log.ipMasked} • {formatRelativeTime(log.createdAt)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        )}
 
         {/* 1. Live FX & Gold Quick Converter */}
         <View style={styles.card}>
@@ -545,5 +672,113 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     marginTop: 3,
+  },
+  profileRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    marginBottom: 12,
+  },
+  avatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: theme.colors.primarySoft,
+    borderWidth: 1,
+    borderColor: theme.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: {
+    color: theme.colors.primary,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  profileName: {
+    color: theme.colors.text,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  profileEmail: {
+    color: theme.colors.textSecondary,
+    fontSize: 11.5,
+    marginTop: 2,
+  },
+  secBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: theme.colors.primarySoft,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  secBadgeText: {
+    color: theme.colors.primary,
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  secActionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  secOutlineBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: theme.colors.bgSecondary,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  secOutlineText: {
+    color: theme.colors.text,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  logoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: theme.colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(244,63,94,0.35)',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  logoutText: {
+    color: theme.colors.danger,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  auditBox: {
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+    gap: 6,
+  },
+  auditTitle: {
+    color: theme.colors.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  auditRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  auditEvent: {
+    color: theme.colors.textSecondary,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  auditMeta: {
+    color: theme.colors.textMuted,
+    fontSize: 10.5,
   },
 });

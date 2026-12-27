@@ -7,6 +7,13 @@ import compression from 'compression';
 import { config } from './config.js';
 import { initDatabase } from './db/database.js';
 import { priceEngine } from './services/priceEngine.js';
+import {
+  createRateLimiter,
+  safeErrorHandler,
+  sanitizeBodyGuard,
+  securityHeaders,
+} from './security/middleware.js';
+import { authRouter } from './routes/auth.js';
 import { assetsRouter } from './routes/assets.js';
 import { pricesRouter } from './routes/prices.js';
 import { newsRouter } from './routes/news.js';
@@ -16,19 +23,58 @@ import { watchlistRouter } from './routes/watchlist.js';
 
 const app = express();
 
-app.use(cors());
-app.use(compression());
-app.use(express.json({ limit: '1mb' }));
+// 1. Hide server fingerprint & trust reverse proxy (Render/Railway/Cloudflare)
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
 
-// Health check
+// 2. Security headers (CSP, HSTS, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy)
+app.use(securityHeaders);
+
+// 3. Hardened CORS allowlist (allows native mobile apps without Origin, localhost dev, own host, & ALLOWED_ORIGINS)
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true); // Native iOS/Android apps & same-origin
+      const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\.\d+\.\d+)(:\d+)?$/.test(origin);
+      const isRender = /^https:\/\/[a-z0-9-]+\.onrender\.com$/.test(origin);
+      const isAllowed = config.allowedOrigins.includes(origin) || origin === config.publicBaseUrl;
+      if (isLocal || isRender || isAllowed) {
+        return callback(null, true);
+      }
+      return callback(new Error('CORS blocked'));
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    maxAge: 600,
+  })
+);
+
+app.use(compression());
+// Strict JSON payload limit (DoS protection) + Prototype pollution guard
+app.use(express.json({ limit: '100kb' }));
+app.use(sanitizeBodyGuard);
+
+// Global API rate limit: 150 req / min per IP
+const apiRateLimiter = createRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 150,
+  keyPrefix: 'api',
+  message: 'Çok fazla istek gönderildi. Lütfen kısa bir süre sonra tekrar deneyin.',
+});
+app.use('/api', apiRateLimiter);
+
+// Minimal health check (no internal version/stack leakage)
 app.get('/api/health', (_req, res) => {
   res.json({
     status: 'ok',
-    service: 'VarlıkPulse Portfolio Backend',
     timestamp: new Date().toISOString(),
   });
 });
 
+// Auth routes (public login/register/refresh/OAuth + protected /me, /change-password, /logout-all)
+app.use('/api/auth', authRouter);
+
+// Protected multi-tenant API routes (every route enforces requireAuth & user_id isolation)
 app.use('/api/assets', assetsRouter);
 app.use('/api/prices', pricesRouter);
 app.use('/api/news', newsRouter);
@@ -80,14 +126,15 @@ if (fs.existsSync(webDistDir)) {
   });
 }
 
-// Initialize SQLite database
+// Sanitized global error handler (never leaks stack traces or DB internals)
+app.use(safeErrorHandler);
+
 initDatabase();
 
-// Create HTTP server & attach real-time WebSocket delta price broadcaster
 const server = http.createServer(app);
 priceEngine.attach(server);
 
 server.listen(config.port, '0.0.0.0', () => {
-  console.log(`\n🚀 VarlıkPulse Real-Time Backend running on http://localhost:${config.port}`);
-  console.log(`📡 Live WebSocket Delta Stream ready at ws://localhost:${config.port}/ws/prices`);
+  console.log(`\n🚀 VarlıkPulse Hardened Multi-Tenant Backend running on http://localhost:${config.port}`);
+  console.log(`🔒 Authenticated WebSocket Delta Stream ready at ws://localhost:${config.port}/ws/prices`);
 });

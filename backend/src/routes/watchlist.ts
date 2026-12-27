@@ -2,21 +2,20 @@ import { Router } from 'express';
 import { dbRepo } from '../db/database.js';
 import { getBatchQuotes } from '../services/marketData.js';
 import { priceEngine } from '../services/priceEngine.js';
+import { requireAuth, sanitizeSymbol, sanitizeText } from '../security/middleware.js';
 import { AssetCategory, CurrencyCode, EnrichedWatchlistItem } from '../types/index.js';
 
 export const watchlistRouter = Router();
+watchlistRouter.use(requireAuth);
 
-/**
- * GET /api/watchlist?category=all&search=&refresh=0
- * Returns user's live watchlist enriched with real-time batch prices
- */
 watchlistRouter.get('/', async (req, res) => {
   try {
+    const userId = req.user!.id;
     const category = req.query.category as AssetCategory | 'all' | undefined;
-    const search = ((req.query.search as string) || '').trim().toLowerCase();
+    const search = sanitizeText(req.query.search, 60).toLowerCase();
     const forceRefresh = req.query.refresh === '1';
 
-    let list = dbRepo.getWatchlist();
+    let list = dbRepo.getWatchlist(userId);
     if (category && category !== 'all') {
       list = list.filter((w) => w.category === category);
     }
@@ -64,27 +63,24 @@ watchlistRouter.get('/', async (req, res) => {
   }
 });
 
-/**
- * POST /api/watchlist
- * Add any asset symbol to the live watchlist & trigger immediate live price fetch
- */
 watchlistRouter.post('/', async (req, res) => {
   try {
-    const { symbol, name, category, currency, exchange } = req.body || {};
+    const userId = req.user!.id;
+    const symbol = sanitizeSymbol(req.body?.symbol);
+    const name = sanitizeText(req.body?.name, 100);
     if (!symbol || !name) {
-      res.status(400).json({ error: 'Sembol ve varlık adı zorunludur.' });
+      res.status(400).json({ error: 'Geçerli sembol ve varlık adı zorunludur.' });
       return;
     }
 
-    const created = dbRepo.addToWatchlist({
-      symbol: String(symbol).trim().toUpperCase(),
-      name: String(name).trim(),
-      category: (category as AssetCategory) || 'stock',
-      currency: (currency as CurrencyCode) || (String(symbol).toUpperCase().endsWith('.IS') ? 'TRY' : 'USD'),
-      exchange: exchange ? String(exchange) : undefined,
+    const created = dbRepo.addToWatchlist(userId, {
+      symbol,
+      name,
+      category: (req.body?.category as AssetCategory) || 'stock',
+      currency: (req.body?.currency as CurrencyCode) || (symbol.endsWith('.IS') ? 'TRY' : 'USD'),
+      exchange: sanitizeText(req.body?.exchange, 40) || undefined,
     });
 
-    // Immediately pull fresh live quote & subscribe in WebSocket delta engine
     const quotes = await getBatchQuotes(
       [{ symbol: created.symbol, category: created.category, currency: created.currency }],
       { forceRefresh: true }
@@ -109,11 +105,8 @@ watchlistRouter.post('/', async (req, res) => {
   }
 });
 
-/**
- * DELETE /api/watchlist/:id
- */
 watchlistRouter.delete('/:id', (req, res) => {
-  const ok = dbRepo.removeFromWatchlist(req.params.id);
+  const ok = dbRepo.removeFromWatchlist(req.user!.id, req.params.id);
   if (!ok) {
     res.status(404).json({ error: 'Kayıt bulunamadı.' });
     return;

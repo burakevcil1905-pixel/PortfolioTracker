@@ -220,3 +220,32 @@ export interface WatchlistItem {
   updatedAt: string;
   createdAt: string;
 }
+
+export interface UserPublic {
+  id: string;
+  email: string;
+  name: string;
+  authProvider: 'local' | 'google' | 'apple';
+  createdAt: string;
+}
+
+export interface AuthSession {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+  user: UserPublic;
+}
+
+export interface AuthProviders {
+  google: boolean;
+  googleWebFlow: boolean;
+  apple: boolean;
+}
+
+export interface SecurityAuditLog {
+  id: string;
+  event: string;
+  ipMasked: string;
+  userAgent: string;
+  createdAt: string;
+}

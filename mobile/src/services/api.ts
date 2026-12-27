@@ -3,17 +3,22 @@ import Constants from 'expo-constants';
 import {
   AIBriefing,
   AssetCategory,
+  AuthProviders,
+  AuthSession,
   CurrencyCode,
   NewsArticle,
   PaginatedAssetsResponse,
   PortfolioAnalytics,
   PriceAlert,
   SearchSymbolResult,
+  SecurityAuditLog,
   TelemetryStats,
   TimeRange,
+  UserPublic,
   WatchlistItem,
   WealthGoal,
 } from '../types';
+import { tokenStorage } from './storage';
 
 function resolveBackendBaseUrl(): string {
   const envUrl = process.env.EXPO_PUBLIC_API_URL;
@@ -23,7 +28,6 @@ function resolveBackendBaseUrl(): string {
     if (typeof window !== 'undefined' && window.location?.origin) {
       const { hostname, port, origin } = window.location;
       const isLocal = hostname === 'localhost' || hostname === '127.0.0.1';
-      // When served from cloud (Render/Railway/Fly) or directly from backend :4000, use same origin
       if (!isLocal || port === '4000') {
         return origin.replace(/\/$/, '');
       }
@@ -32,7 +36,6 @@ function resolveBackendBaseUrl(): string {
     return 'http://localhost:4000';
   }
 
-  // On real iOS/Android devices via Expo Go, extract LAN host IP from Expo dev server
   const hostUri =
     Constants.expoConfig?.hostUri ||
     (Constants as unknown as { manifest2?: { extra?: { expoGo?: { debuggerHost?: string } } } })
@@ -54,14 +57,87 @@ function resolveBackendBaseUrl(): string {
 export const API_BASE_URL = resolveBackendBaseUrl();
 export const WS_BASE_URL = API_BASE_URL.replace(/^http/, 'ws') + '/ws/prices';
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+// Runtime auth token state + single-flight refresh lock
+let currentAccessToken: string | null = null;
+let currentRefreshToken: string | null = null;
+let refreshInflight: Promise<boolean> | null = null;
+let onSessionInvalidated: (() => void) | null = null;
+let onTokenRefreshed: ((newAccessToken: string) => void) | null = null;
+
+export function setAuthRuntimeTokens(accessToken: string | null, refreshToken: string | null) {
+  currentAccessToken = accessToken;
+  currentRefreshToken = refreshToken;
+}
+
+export function registerAuthHandlers(handlers: {
+  onInvalidated: () => void;
+  onRefreshed: (newAccessToken: string) => void;
+}) {
+  onSessionInvalidated = handlers.onInvalidated;
+  onTokenRefreshed = handlers.onRefreshed;
+}
+
+async function trySilentRefresh(): Promise<boolean> {
+  if (!currentRefreshToken) return false;
+  if (refreshInflight) return refreshInflight;
+
+  refreshInflight = (async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: currentRefreshToken }),
+      });
+      if (!res.ok) {
+        currentAccessToken = null;
+        currentRefreshToken = null;
+        await tokenStorage.clearTokens();
+        onSessionInvalidated?.();
+        return false;
+      }
+      const data = (await res.json()) as AuthSession;
+      currentAccessToken = data.accessToken;
+      currentRefreshToken = data.refreshToken;
+      await tokenStorage.setTokens(data.accessToken, data.refreshToken);
+      onTokenRefreshed?.(data.accessToken);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      refreshInflight = null;
+    }
+  })();
+
+  return refreshInflight;
+}
+
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  options: { skipAuth?: boolean; isRetry?: boolean } = {}
+): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((init?.headers as Record<string, string>) || {}),
+  };
+
+  if (!options.skipAuth && currentAccessToken) {
+    headers.Authorization = `Bearer ${currentAccessToken}`;
+  }
+
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers || {}),
-    },
+    headers,
   });
+
+  // Transparent single-flight silent refresh on 401
+  if (res.status === 401 && !options.skipAuth && !options.isRetry && currentRefreshToken) {
+    const refreshed = await trySilentRefresh();
+    if (refreshed) {
+      return request<T>(path, init, { ...options, isRetry: true });
+    }
+  }
+
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error || `Sunucu hatası (${res.status})`);
@@ -70,6 +146,67 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  // --- AUTH ---
+  getAuthProviders() {
+    return request<AuthProviders>('/api/auth/providers', undefined, { skipAuth: true });
+  },
+
+  register(payload: { name: string; email: string; password: string; seedDemoPortfolio?: boolean }) {
+    return request<AuthSession>(
+      '/api/auth/register',
+      { method: 'POST', body: JSON.stringify(payload) },
+      { skipAuth: true }
+    );
+  },
+
+  login(payload: { email: string; password: string }) {
+    return request<AuthSession>(
+      '/api/auth/login',
+      { method: 'POST', body: JSON.stringify(payload) },
+      { skipAuth: true }
+    );
+  },
+
+  oauthGoogle(idToken: string) {
+    return request<AuthSession>(
+      '/api/auth/oauth/google',
+      { method: 'POST', body: JSON.stringify({ idToken }) },
+      { skipAuth: true }
+    );
+  },
+
+  oauthApple(identityToken: string, fullName?: string) {
+    return request<AuthSession>(
+      '/api/auth/oauth/apple',
+      { method: 'POST', body: JSON.stringify({ identityToken, fullName }) },
+      { skipAuth: true }
+    );
+  },
+
+  logout(refreshToken: string | null) {
+    return request<{ ok: boolean }>(
+      '/api/auth/logout',
+      { method: 'POST', body: JSON.stringify({ refreshToken }) },
+      { skipAuth: true }
+    );
+  },
+
+  logoutAll() {
+    return request<{ ok: boolean }>('/api/auth/logout-all', { method: 'POST' });
+  },
+
+  getMe() {
+    return request<{ user: UserPublic; auditLogs: SecurityAuditLog[] }>('/api/auth/me');
+  },
+
+  changePassword(currentPassword: string, newPassword: string) {
+    return request<AuthSession>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  },
+
+  // --- ASSETS ---
   getAssets(params: {
     currency: CurrencyCode;
     page?: number;
@@ -159,7 +296,6 @@ export const api = {
     return request<PortfolioAnalytics>(`/api/analytics?range=${range}&currency=${currency}`);
   },
 
-  // Tools
   getAlerts() {
     return request<{ items: PriceAlert[] }>('/api/tools/alerts');
   },

@@ -2,25 +2,30 @@ import { Router } from 'express';
 import { dbRepo } from '../db/database.js';
 import { enrichAssets } from '../services/analytics.js';
 import { priceEngine } from '../services/priceEngine.js';
+import { requireAuth, sanitizeSymbol, sanitizeText } from '../security/middleware.js';
 import { AssetCategory, CurrencyCode } from '../types/index.js';
 
 export const assetsRouter = Router();
+assetsRouter.use(requireAuth);
 
-/**
- * GET /api/assets
- * Paginated, searchable, filterable, sortable asset list enriched with real-time prices
- */
+const VALID_CATEGORIES = new Set<AssetCategory>([
+  'stock', 'crypto', 'gold_commodity', 'forex', 'real_estate', 'vehicle', 'cash_other',
+]);
+const VALID_CURRENCIES = new Set<CurrencyCode>(['TRY', 'USD', 'EUR']);
+
 assetsRouter.get('/', async (req, res) => {
   try {
-    const currency = ((req.query.currency as string) || 'TRY').toUpperCase() as CurrencyCode;
+    const userId = req.user!.id;
+    const rawCur = ((req.query.currency as string) || 'TRY').toUpperCase() as CurrencyCode;
+    const currency: CurrencyCode = VALID_CURRENCIES.has(rawCur) ? rawCur : 'TRY';
     const category = req.query.category as AssetCategory | 'all' | undefined;
-    const search = ((req.query.search as string) || '').trim().toLowerCase();
+    const search = sanitizeText(req.query.search, 60).toLowerCase();
     const sort = (req.query.sort as string) || 'value_desc';
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 15));
     const forceRefresh = req.query.refresh === '1';
 
-    const allAssets = dbRepo.getAllAssets();
+    const allAssets = dbRepo.getAllAssets(userId);
     const {
       enriched,
       totalValue,
@@ -31,7 +36,6 @@ assetsRouter.get('/', async (req, res) => {
       dailyChangePercent,
     } = await enrichAssets(allAssets, currency, forceRefresh);
 
-    // Filter
     let filtered = enriched;
     if (category && category !== 'all') {
       filtered = filtered.filter((a) => a.category === category);
@@ -46,7 +50,6 @@ assetsRouter.get('/', async (req, res) => {
       );
     }
 
-    // Sort
     filtered.sort((a, b) => {
       switch (sort) {
         case 'value_asc':
@@ -65,7 +68,6 @@ assetsRouter.get('/', async (req, res) => {
       }
     });
 
-    // Paginate
     const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / limit));
     const startIdx = (page - 1) * limit;
@@ -97,46 +99,54 @@ assetsRouter.get('/', async (req, res) => {
   }
 });
 
-/**
- * POST /api/assets
- */
 assetsRouter.post('/', async (req, res) => {
   try {
+    const userId = req.user!.id;
     const body = req.body || {};
-    if (!body.name || !body.category) {
-      res.status(400).json({ error: 'Varlık adı ve kategorisi zorunludur.' });
+    const name = sanitizeText(body.name, 100);
+    const category = body.category as AssetCategory;
+
+    if (!name || !VALID_CATEGORIES.has(category)) {
+      res.status(400).json({ error: 'Geçerli bir varlık adı ve kategorisi zorunludur.' });
       return;
     }
 
     const quantity = Number(body.quantity ?? 1);
     const avgCost = Number(body.avgCost ?? 0);
-    if (Number.isNaN(quantity) || quantity <= 0) {
-      res.status(400).json({ error: 'Miktar sıfırdan büyük olmalıdır.' });
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1e12) {
+      res.status(400).json({ error: 'Miktar geçerli ve sıfırdan büyük olmalıdır.' });
+      return;
+    }
+    if (!Number.isFinite(avgCost) || avgCost < 0 || avgCost > 1e13) {
+      res.status(400).json({ error: 'Alış maliyeti geçersiz.' });
       return;
     }
 
-    const category = body.category as AssetCategory;
+    const rawCur = String(body.currency || 'TRY').toUpperCase() as CurrencyCode;
+    const currency: CurrencyCode = VALID_CURRENCIES.has(rawCur) ? rawCur : 'TRY';
+    const cleanSym = sanitizeSymbol(body.symbol);
     const defaultSymbol =
-      body.symbol && String(body.symbol).trim().length > 0
-        ? String(body.symbol).trim().toUpperCase()
-        : `${category.slice(0, 3).toUpperCase()}_${Date.now().toString().slice(-4)}`;
+      cleanSym.length > 0 ? cleanSym : `${category.slice(0, 3).toUpperCase()}_${Date.now().toString().slice(-4)}`;
 
-    const created = dbRepo.createAsset({
+    const manualPrice =
+      body.manualPrice != null && body.manualPrice !== '' && Number.isFinite(Number(body.manualPrice))
+        ? Math.max(0, Number(body.manualPrice))
+        : undefined;
+
+    const created = dbRepo.createAsset(userId, {
       symbol: defaultSymbol,
-      name: String(body.name),
+      name,
       category,
       quantity,
-      avgCost: Number.isNaN(avgCost) ? 0 : avgCost,
-      currency: (body.currency as CurrencyCode) || 'TRY',
-      manualPrice: body.manualPrice != null && body.manualPrice !== '' ? Number(body.manualPrice) : undefined,
-      purchaseDate: body.purchaseDate || new Date().toISOString().slice(0, 10),
-      notes: body.notes ? String(body.notes) : undefined,
-      locationOrMeta: body.locationOrMeta ? String(body.locationOrMeta) : undefined,
+      avgCost,
+      currency,
+      manualPrice,
+      purchaseDate: sanitizeText(body.purchaseDate, 20) || new Date().toISOString().slice(0, 10),
+      notes: sanitizeText(body.notes, 300) || undefined,
+      locationOrMeta: sanitizeText(body.locationOrMeta, 120) || undefined,
     });
 
-    // Refresh price engine asynchronously for the newly added asset
     void priceEngine.tick(true);
-
     res.status(201).json(created);
   } catch (err) {
     console.error('[POST /api/assets]', err);
@@ -144,30 +154,53 @@ assetsRouter.post('/', async (req, res) => {
   }
 });
 
-/**
- * PUT /api/assets/:id
- */
 assetsRouter.put('/:id', async (req, res) => {
   try {
-    const updated = dbRepo.updateAsset(req.params.id, {
-      symbol: req.body.symbol,
-      name: req.body.name,
-      category: req.body.category,
-      quantity: req.body.quantity != null ? Number(req.body.quantity) : undefined,
-      avgCost: req.body.avgCost != null ? Number(req.body.avgCost) : undefined,
-      currency: req.body.currency,
-      manualPrice:
-        req.body.manualPrice !== undefined
-          ? req.body.manualPrice === null || req.body.manualPrice === ''
-            ? undefined
-            : Number(req.body.manualPrice)
-          : undefined,
-      purchaseDate: req.body.purchaseDate,
-      notes: req.body.notes,
-      locationOrMeta: req.body.locationOrMeta,
-    });
+    const userId = req.user!.id;
+    const patch: Record<string, unknown> = {};
 
+    if (req.body?.symbol !== undefined) {
+      const sym = sanitizeSymbol(req.body.symbol);
+      if (sym) patch.symbol = sym;
+    }
+    if (req.body?.name !== undefined) {
+      const name = sanitizeText(req.body.name, 100);
+      if (name) patch.name = name;
+    }
+    if (req.body?.category !== undefined && VALID_CATEGORIES.has(req.body.category)) {
+      patch.category = req.body.category;
+    }
+    if (req.body?.quantity !== undefined) {
+      const q = Number(req.body.quantity);
+      if (!Number.isFinite(q) || q <= 0) {
+        res.status(400).json({ error: 'Geçersiz miktar.' });
+        return;
+      }
+      patch.quantity = q;
+    }
+    if (req.body?.avgCost !== undefined) {
+      const c = Number(req.body.avgCost);
+      if (!Number.isFinite(c) || c < 0) {
+        res.status(400).json({ error: 'Geçersiz maliyet.' });
+        return;
+      }
+      patch.avgCost = c;
+    }
+    if (req.body?.currency !== undefined && VALID_CURRENCIES.has(req.body.currency)) {
+      patch.currency = req.body.currency;
+    }
+    if (req.body?.manualPrice !== undefined) {
+      patch.manualPrice =
+        req.body.manualPrice === null || req.body.manualPrice === ''
+          ? undefined
+          : Math.max(0, Number(req.body.manualPrice));
+    }
+    if (req.body?.notes !== undefined) patch.notes = sanitizeText(req.body.notes, 300);
+    if (req.body?.locationOrMeta !== undefined) patch.locationOrMeta = sanitizeText(req.body.locationOrMeta, 120);
+
+    const updated = dbRepo.updateAsset(userId, req.params.id, patch);
     if (!updated) {
+      // Generic 404 prevents cross-user IDOR existence leakage
       res.status(404).json({ error: 'Varlık bulunamadı.' });
       return;
     }
@@ -180,11 +213,8 @@ assetsRouter.put('/:id', async (req, res) => {
   }
 });
 
-/**
- * DELETE /api/assets/:id
- */
 assetsRouter.delete('/:id', (req, res) => {
-  const deleted = dbRepo.deleteAsset(req.params.id);
+  const deleted = dbRepo.deleteAsset(req.user!.id, req.params.id);
   if (!deleted) {
     res.status(404).json({ error: 'Varlık bulunamadı.' });
     return;

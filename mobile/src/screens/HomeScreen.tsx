@@ -14,6 +14,7 @@ import { AIBriefing, AssetsSummary, EnrichedAsset } from '../types';
 import { theme } from '../theme/theme';
 import { api } from '../services/api';
 import { usePortfolio } from '../context/PortfolioContext';
+import { useAuth } from '../context/AuthContext';
 import { NetWorthCard } from '../components/NetWorthCard';
 import { AIBriefingCard } from '../components/AIBriefingCard';
 import { AddAssetModal } from '../components/AddAssetModal';
@@ -22,6 +23,7 @@ import { formatMoney, formatPercent, getCategoryInfo } from '../utils/format';
 
 export const HomeScreen: React.FC = () => {
   const navigation = useNavigation<any>();
+  const { user } = useAuth();
   const {
     currency,
     setCurrency,
@@ -112,7 +114,9 @@ export const HomeScreen: React.FC = () => {
             </View>
             <View>
               <Text style={styles.brandTitle}>VarlıkPulse</Text>
-              <Text style={styles.brandSub}>Akıllı Çoklu Varlık Yönetimi</Text>
+              <Text style={styles.brandSub}>
+                {user ? `Hoş geldin, ${user.name.split(' ')[0]}` : 'Akıllı Çoklu Varlık Yönetimi'}
+              </Text>
             </View>
           </View>
           <TouchableOpacity
