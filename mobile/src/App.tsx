@@ -96,9 +96,9 @@ const RootRouter: React.FC = () => {
                       backgroundColor: '#0E131F',
                       borderTopColor: 'rgba(255,255,255,0.08)',
                       borderTopWidth: 1,
-                      height: Platform.OS === 'ios' ? 82 : 62,
-                      paddingBottom: Platform.OS === 'ios' ? 22 : 8,
-                      paddingTop: 6,
+                      height: Platform.OS === 'ios' ? 84 : 66,
+                      paddingBottom: Platform.OS === 'ios' ? 24 : 10,
+                      paddingTop: 7,
                       paddingHorizontal: isMobile ? 2 : 12,
                     },
                 tabBarItemStyle: {

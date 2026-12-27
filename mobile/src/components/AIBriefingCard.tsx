@@ -56,12 +56,12 @@ export const AIBriefingCard: React.FC<AIBriefingCardProps> = ({
           <View style={styles.sparkleBadge}>
             <Ionicons name="sparkles" size={14} color="#C4B5FD" />
           </View>
-          <View>
-            <Text style={styles.eyebrow}>
-              AI GÜNLÜK PORTFÖY BRİFİNGİ • {briefing.engine === 'gemini' ? 'GEMINI AI' : 'AKILLI ANALİZ'}
+          <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
+            <Text style={styles.eyebrow} numberOfLines={1} ellipsizeMode="tail">
+              AI PORTFÖY BRİFİNGİ • {briefing.engine === 'gemini' ? 'GEMINI AI' : 'AKILLI ANALİZ'}
             </Text>
-            <Text style={styles.subMeta}>
-              {briefing.watchedHoldingsCount} varlık • {briefing.articlesAnalyzed} güncel global haber tarandı
+            <Text style={styles.subMeta} numberOfLines={1}>
+              {briefing.watchedHoldingsCount} varlık • {briefing.articlesAnalyzed} güncel global haber
             </Text>
           </View>
         </View>
