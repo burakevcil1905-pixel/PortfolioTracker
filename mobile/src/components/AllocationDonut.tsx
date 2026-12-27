@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { CategoryAllocation, CurrencyCode } from '../types';
 import { theme } from '../theme/theme';
@@ -18,7 +18,9 @@ export const AllocationDonut: React.FC<AllocationDonutProps> = ({
   privacyMode,
   diversificationScore,
 }) => {
-  const size = 148;
+  const { width } = useWindowDimensions();
+  const isCompact = width < 380;
+  const size = isCompact ? 132 : 148;
   const strokeWidth = 18;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -26,7 +28,7 @@ export const AllocationDonut: React.FC<AllocationDonutProps> = ({
   let cumulativePercent = 0;
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, isCompact && { flexDirection: 'column', alignItems: 'center' }]}>
       <View style={styles.chartWrap}>
         <Svg width={size} height={size}>
           <Circle

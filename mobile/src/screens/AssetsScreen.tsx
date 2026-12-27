@@ -17,6 +17,7 @@ import { AssetCategory, AssetsSummary, EnrichedAsset } from '../types';
 import { theme } from '../theme/theme';
 import { api } from '../services/api';
 import { usePortfolio } from '../context/PortfolioContext';
+import { useResponsive } from '../hooks/useResponsive';
 import { CATEGORIES, formatMoney } from '../utils/format';
 import { AssetRow } from '../components/AssetRow';
 import { AddAssetModal } from '../components/AddAssetModal';
@@ -34,6 +35,7 @@ const SORT_OPTIONS = [
 export const AssetsScreen: React.FC = () => {
   const { currency, privacyMode, liveQuotes, portfolioVersion, notifyPortfolioChanged } =
     usePortfolio();
+  const { contentMaxWidth, horizontalPadding } = useResponsive();
 
   const [category, setCategory] = useState<AssetCategory | 'all'>('all');
   const [searchInput, setSearchInput] = useState('');
@@ -119,7 +121,8 @@ export const AssetsScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.header}>
+      <View style={{ flex: 1, width: '100%', maxWidth: contentMaxWidth, alignSelf: 'center' }}>
+      <View style={[styles.header, { paddingHorizontal: horizontalPadding }]}>
         <View>
           <Text style={styles.title}>Varlıklarım</Text>
           <Text style={styles.subtitle}>
@@ -262,6 +265,7 @@ export const AssetsScreen: React.FC = () => {
         onClose={() => setSelectedAsset(null)}
         onUpdated={notifyPortfolioChanged}
       />
+      </View>
     </SafeAreaView>
   );
 };

@@ -16,6 +16,7 @@ import { AssetCategory, CurrencyCode, SearchSymbolResult } from '../types';
 import { theme } from '../theme/theme';
 import { CATEGORIES, getCategoryInfo } from '../utils/format';
 import { api } from '../services/api';
+import { useResponsive } from '../hooks/useResponsive';
 
 interface AddAssetModalProps {
   visible: boolean;
@@ -24,6 +25,7 @@ interface AddAssetModalProps {
 }
 
 export const AddAssetModal: React.FC<AddAssetModalProps> = ({ visible, onClose, onCreated }) => {
+  const { isMobile } = useResponsive();
   const [category, setCategory] = useState<AssetCategory>('stock');
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState<SearchSymbolResult[]>([]);
@@ -127,9 +129,14 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({ visible, onClose, 
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.overlay}
+        style={[styles.overlay, !isMobile && { justifyContent: 'center', padding: 20 }]}
       >
-        <View style={styles.sheet}>
+        <View
+          style={[
+            styles.sheet,
+            !isMobile && { maxWidth: 540, width: '100%', alignSelf: 'center', borderRadius: 24 },
+          ]}
+        >
           <View style={styles.handle} />
           <View style={styles.header}>
             <Text style={styles.title}>Yeni Varlık Ekle</Text>

@@ -114,6 +114,9 @@ if (fs.existsSync(webDistDir)) {
     const indexPath = path.join(webDistDir, 'index.html');
     if (!fs.existsSync(indexPath)) return next();
     const rawHtml = fs.readFileSync(indexPath, 'utf-8');
+    const strictViewport =
+      '<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />';
+    const withViewport = rawHtml.replace(/<meta\s+name="viewport"[^>]*>/i, strictViewport);
     const pwaHead = `
     <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/app-icon.png" />
@@ -122,9 +125,46 @@ if (fs.existsSync(webDistDir)) {
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="VarlıkPulse" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <style>html,body,#root{background-color:#0A0D14;margin:0;padding:0;}</style>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body {
+        background-color: #0A0D14;
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        max-width: 100vw;
+        height: 100%;
+        height: 100dvh;
+        overflow: hidden;
+        overscroll-behavior: none;
+        touch-action: manipulation;
+        -webkit-text-size-adjust: 100%;
+      }
+      #root {
+        display: flex;
+        flex: 1;
+        width: 100%;
+        max-width: 100vw;
+        height: 100%;
+        height: 100dvh;
+        overflow: hidden;
+        background-color: #0A0D14;
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+        padding-left: env(safe-area-inset-left, 0px);
+        padding-right: env(safe-area-inset-right, 0px);
+      }
+      @media (max-width: 768px) {
+        input, textarea, select { font-size: 16px !important; }
+      }
+    </style>
+    <script>
+      document.addEventListener('gesturestart', function(e) { e.preventDefault(); }, { passive: false });
+      document.addEventListener('gesturechange', function(e) { e.preventDefault(); }, { passive: false });
+      document.addEventListener('gestureend', function(e) { e.preventDefault(); }, { passive: false });
+    </script>
     </head>`;
-    res.type('html').send(rawHtml.replace('</head>', pwaHead));
+    res.type('html').send(withViewport.replace('</head>', pwaHead));
   });
 }
 

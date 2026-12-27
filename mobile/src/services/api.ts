@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import {
+  ActiveSession,
   AIBriefing,
   AssetCategory,
   AuthProviders,
@@ -193,6 +194,26 @@ export const api = {
 
   logoutAll() {
     return request<{ ok: boolean }>('/api/auth/logout-all', { method: 'POST' });
+  },
+
+  async getSessions() {
+    const stored = await tokenStorage.getTokens();
+    return request<{ items: ActiveSession[] }>('/api/auth/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ currentRefreshToken: stored.refreshToken }),
+    });
+  },
+
+  revokeSession(id: string) {
+    return request<{ ok: boolean }>(`/api/auth/sessions/${id}`, { method: 'DELETE' });
+  },
+
+  async logoutOthers() {
+    const stored = await tokenStorage.getTokens();
+    return request<{ ok: boolean; revokedCount: number }>('/api/auth/logout-others', {
+      method: 'POST',
+      body: JSON.stringify({ currentRefreshToken: stored.refreshToken }),
+    });
   },
 
   getMe() {

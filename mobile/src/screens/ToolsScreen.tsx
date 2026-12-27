@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
+  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -10,22 +12,30 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { PriceAlert, TelemetryStats, WealthGoal } from '../types';
+import { ActiveSession, PriceAlert, TelemetryStats, WealthGoal } from '../types';
 import { theme } from '../theme/theme';
 import { api } from '../services/api';
 import { usePortfolio } from '../context/PortfolioContext';
 import { useAuth } from '../context/AuthContext';
+import { useResponsive } from '../hooks/useResponsive';
 import { formatMoney, formatRelativeTime } from '../utils/format';
 
 export const ToolsScreen: React.FC = () => {
   const { currency, privacyMode, fxRates, liveQuotes, wsConnected } = usePortfolio();
   const { user, auditLogs, logout, logoutAll, refreshProfile, applySession } = useAuth();
+  const { contentMaxWidth, horizontalPadding, isMobile } = useResponsive();
 
   const [alerts, setAlerts] = useState<PriceAlert[]>([]);
   const [goals, setGoals] = useState<WealthGoal[]>([]);
   const [telemetry, setTelemetry] = useState<TelemetryStats | null>(null);
   const [geminiConfigured, setGeminiConfigured] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Active Devices / Sessions Modal state (replaces accidental logout on "Tüm Cihazlar")
+  const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [sessions, setSessions] = useState<ActiveSession[]>([]);
+  const [loadingSessions, setLoadingSessions] = useState(false);
+  const [sessionMsg, setSessionMsg] = useState<string | null>(null);
 
   // Change password state
   const [showPwdForm, setShowPwdForm] = useState(false);
@@ -68,6 +78,42 @@ export const ToolsScreen: React.FC = () => {
       setRefreshing(false);
     }
   }, [currency, refreshProfile]);
+
+  const openSessionsModal = async () => {
+    setSessionsOpen(true);
+    setSessionMsg(null);
+    setLoadingSessions(true);
+    try {
+      const res = await api.getSessions();
+      setSessions(res.items);
+    } catch {
+      setSessions([]);
+    } finally {
+      setLoadingSessions(false);
+    }
+  };
+
+  const handleRevokeOneSession = async (id: string) => {
+    await api.revokeSession(id).catch(() => {});
+    setSessions((prev) => prev.filter((s) => s.id !== id));
+    setSessionMsg('Seçilen cihazın oturumu sonlandırıldı.');
+    void refreshProfile();
+  };
+
+  const handleLogoutOthersOnly = async () => {
+    try {
+      const res = await api.logoutOthers();
+      setSessions((prev) => prev.filter((s) => s.isCurrent));
+      setSessionMsg(
+        res.revokedCount > 0
+          ? `${res.revokedCount} diğer cihazın oturumu kapatıldı. Bu cihazdaki oturumunuz açık kaldı.`
+          : 'Kapatılacak başka aktif cihaz bulunmuyor. Yalnızca bu cihaz aktif.'
+      );
+      void refreshProfile();
+    } catch {
+      setSessionMsg('İşlem tamamlanamadı.');
+    }
+  };
 
   const handleChangePassword = async () => {
     setPwdMsg(null);
@@ -135,7 +181,15 @@ export const ToolsScreen: React.FC = () => {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingHorizontal: horizontalPadding,
+            maxWidth: contentMaxWidth,
+            width: '100%',
+            alignSelf: 'center',
+          },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -187,7 +241,7 @@ export const ToolsScreen: React.FC = () => {
               )}
               <TouchableOpacity
                 style={styles.secOutlineBtn}
-                onPress={() => void logoutAll()}
+                onPress={() => void openSessionsModal()}
               >
                 <Ionicons name="phone-portrait-outline" size={15} color={theme.colors.gold} />
                 <Text style={[styles.secOutlineText, { color: theme.colors.gold }]}>
@@ -463,6 +517,99 @@ export const ToolsScreen: React.FC = () => {
           </View>
         )}
       </ScrollView>
+
+      {/* Active Devices & Sessions Management Modal */}
+      <Modal
+        visible={sessionsOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSessionsOpen(false)}
+      >
+        <View style={[styles.modalOverlay, !isMobile && { justifyContent: 'center', padding: 20 }]}>
+          <View
+            style={[
+              styles.modalSheet,
+              !isMobile && { maxWidth: 500, width: '100%', alignSelf: 'center', borderRadius: 24 },
+            ]}
+          >
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Aktif Cihazlarım & Oturumlar</Text>
+              <TouchableOpacity onPress={() => setSessionsOpen(false)} style={styles.modalCloseBtn}>
+                <Ionicons name="close" size={20} color={theme.colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.modalSub}>
+              Hesabınıza bağlı tüm cihazları görebilir, bu cihazdan çıkış yapmadan diğer cihazları güvenle kapatabilirsiniz.
+            </Text>
+
+            {sessionMsg && <Text style={styles.sessionToast}>{sessionMsg}</Text>}
+
+            {loadingSessions ? (
+              <View style={{ paddingVertical: 30, alignItems: 'center' }}>
+                <ActivityIndicator color={theme.colors.primary} />
+              </View>
+            ) : (
+              <ScrollView style={{ maxHeight: 280 }} showsVerticalScrollIndicator={false}>
+                <View style={{ gap: 8 }}>
+                  {sessions.map((s) => (
+                    <View key={s.id} style={styles.sessionRow}>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Ionicons name="hardware-chip-outline" size={15} color={theme.colors.textSecondary} />
+                          <Text style={styles.itemTitle} numberOfLines={1}>
+                            {s.device}
+                          </Text>
+                          {s.isCurrent && (
+                            <View style={styles.thisDevicePill}>
+                              <Text style={styles.thisDeviceText}>BU CİHAZ</Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text style={styles.itemSub}>
+                          IP: {s.ipMasked} • {formatRelativeTime(s.createdAt)}
+                        </Text>
+                      </View>
+                      {!s.isCurrent && (
+                        <TouchableOpacity
+                          style={styles.revokeOneBtn}
+                          onPress={() => void handleRevokeOneSession(s.id)}
+                        >
+                          <Text style={styles.revokeOneText}>Kapat</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  ))}
+                  {sessions.length === 0 && (
+                    <Text style={[styles.itemSub, { textAlign: 'center', paddingVertical: 16 }]}>
+                      Aktif cihaz bilgisi bulunamadı.
+                    </Text>
+                  )}
+                </View>
+              </ScrollView>
+            )}
+
+            <View style={{ gap: 8, marginTop: 16 }}>
+              <TouchableOpacity
+                style={styles.logoutOthersBtn}
+                onPress={() => void handleLogoutOthersOnly()}
+              >
+                <Ionicons name="shield-checkmark-outline" size={17} color="#062016" />
+                <Text style={styles.logoutOthersText}>Diğer Tüm Cihazları Kapat (Bunu Açık Tut)</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.logoutAllDangerBtn}
+                onPress={() => {
+                  setSessionsOpen(false);
+                  void logoutAll();
+                }}
+              >
+                <Text style={styles.logoutAllDangerText}>Bu Cihaz Dahil Tüm Oturumlardan Çıkış Yap</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -780,5 +927,112 @@ const styles = StyleSheet.create({
   auditMeta: {
     color: theme.colors.textMuted,
     fontSize: 10.5,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: theme.colors.bgSecondary,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  modalTitle: {
+    color: theme.colors.text,
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: theme.colors.cardElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalSub: {
+    color: theme.colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 17,
+    marginBottom: 12,
+  },
+  sessionToast: {
+    color: theme.colors.primary,
+    backgroundColor: theme.colors.primarySoft,
+    padding: 9,
+    borderRadius: 10,
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 10,
+  },
+  sessionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.colors.card,
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    gap: 10,
+  },
+  thisDevicePill: {
+    backgroundColor: theme.colors.primarySoft,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  thisDeviceText: {
+    color: theme.colors.primary,
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  revokeOneBtn: {
+    backgroundColor: theme.colors.dangerSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  revokeOneText: {
+    color: theme.colors.danger,
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  logoutOthersBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: theme.colors.primary,
+    borderRadius: 12,
+    paddingVertical: 12,
+  },
+  logoutOthersText: {
+    color: '#062016',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  logoutAllDangerBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: theme.colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(244,63,94,0.3)',
+  },
+  logoutAllDangerText: {
+    color: theme.colors.danger,
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

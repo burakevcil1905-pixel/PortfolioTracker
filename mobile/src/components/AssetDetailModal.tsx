@@ -15,6 +15,7 @@ import { CurrencyCode, EnrichedAsset } from '../types';
 import { theme } from '../theme/theme';
 import { formatMoney, formatPercent, getCategoryInfo } from '../utils/format';
 import { api } from '../services/api';
+import { useResponsive } from '../hooks/useResponsive';
 
 interface AssetDetailModalProps {
   asset: EnrichedAsset | null;
@@ -31,6 +32,7 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
   onClose,
   onUpdated,
 }) => {
+  const { isMobile } = useResponsive();
   const [quantity, setQuantity] = useState('');
   const [avgCost, setAvgCost] = useState('');
   const [manualPrice, setManualPrice] = useState('');
@@ -91,8 +93,13 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
 
   return (
     <Modal visible={Boolean(asset)} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <View style={styles.sheet}>
+      <View style={[styles.overlay, !isMobile && { justifyContent: 'center', padding: 20 }]}>
+        <View
+          style={[
+            styles.sheet,
+            !isMobile && { maxWidth: 520, width: '100%', alignSelf: 'center', borderRadius: 24 },
+          ]}
+        >
           <View style={styles.handle} />
           <View style={styles.header}>
             <View style={styles.titleRow}>

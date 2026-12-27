@@ -15,6 +15,7 @@ import { theme } from '../theme/theme';
 import { api } from '../services/api';
 import { usePortfolio } from '../context/PortfolioContext';
 import { useAuth } from '../context/AuthContext';
+import { useResponsive } from '../hooks/useResponsive';
 import { NetWorthCard } from '../components/NetWorthCard';
 import { AIBriefingCard } from '../components/AIBriefingCard';
 import { AddAssetModal } from '../components/AddAssetModal';
@@ -24,6 +25,7 @@ import { formatMoney, formatPercent, getCategoryInfo } from '../utils/format';
 export const HomeScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const { user } = useAuth();
+  const { isDesktop, contentMaxWidth, horizontalPadding } = useResponsive();
   const {
     currency,
     setCurrency,
@@ -96,7 +98,15 @@ export const HomeScreen: React.FC = () => {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingHorizontal: horizontalPadding,
+            maxWidth: contentMaxWidth,
+            width: '100%',
+            alignSelf: 'center',
+          },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -167,128 +177,135 @@ export const HomeScreen: React.FC = () => {
           </View>
         </ScrollView>
 
-        {/* Hero 1: Net Worth Summary Card */}
-        <NetWorthCard
-          summary={summary}
-          currency={currency}
-          onChangeCurrency={setCurrency}
-          privacyMode={privacyMode}
-          onTogglePrivacy={togglePrivacyMode}
-          wsConnected={wsConnected}
-          lastSyncAt={lastSyncAt}
-          onPressAdd={() => setAddVisible(true)}
-        />
+        {/* Responsive Main Layout: 2-Column Executive Grid on Desktop, 1-Column on Mobile/Tablet */}
+        <View style={isDesktop ? styles.desktopGrid : undefined}>
+          <View style={isDesktop ? styles.desktopColLeft : undefined}>
+            {/* Hero 1: Net Worth Summary Card */}
+            <NetWorthCard
+              summary={summary}
+              currency={currency}
+              onChangeCurrency={setCurrency}
+              privacyMode={privacyMode}
+              onTogglePrivacy={togglePrivacyMode}
+              wsConnected={wsConnected}
+              lastSyncAt={lastSyncAt}
+              onPressAdd={() => setAddVisible(true)}
+            />
 
-        {/* Hero 2: AI Daily Global News Briefing tailored to held assets */}
-        <AIBriefingCard
-          briefing={briefing}
-          loading={loadingBriefing}
-          onRefresh={refreshBriefingOnly}
-          onPressSeeAllNews={() => navigation.navigate('Haberler')}
-        />
+            {/* Top Movers Today */}
+            {movers.length > 0 && (
+              <View style={styles.section}>
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionTitle}>Günün Hareketli Varlıkları</Text>
+                  <TouchableOpacity onPress={() => navigation.navigate('Varlıklar')}>
+                    <Text style={styles.sectionLink}>Tümü</Text>
+                  </TouchableOpacity>
+                </View>
 
-        {/* Top Movers Today */}
-        {movers.length > 0 && (
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Günün Hareketli Varlıkları</Text>
-              <TouchableOpacity onPress={() => navigation.navigate('Varlıklar')}>
-                <Text style={styles.sectionLink}>Tümü</Text>
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View style={styles.moversRow}>
-                {movers.map((asset) => {
-                  const live = liveQuotes[asset.symbol.toUpperCase()];
-                  const pct = live ? live.changePercent24h : asset.priceChangePercent24h;
-                  const up = pct >= 0;
-                  const cat = getCategoryInfo(asset.category);
-                  return (
-                    <TouchableOpacity
-                      key={asset.id}
-                      style={styles.moverCard}
-                      onPress={() => setSelectedAsset(asset)}
-                      activeOpacity={0.78}
-                    >
-                      <View style={styles.moverTop}>
-                        <View style={[styles.moverIcon, { backgroundColor: `${cat.color}24` }]}>
-                          <Ionicons
-                            name={cat.icon as keyof typeof Ionicons.glyphMap}
-                            size={15}
-                            color={cat.color}
-                          />
-                        </View>
-                        <Text
-                          style={[
-                            styles.moverPct,
-                            { color: up ? theme.colors.primary : theme.colors.danger },
-                          ]}
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View style={styles.moversRow}>
+                    {movers.map((asset) => {
+                      const live = liveQuotes[asset.symbol.toUpperCase()];
+                      const pct = live ? live.changePercent24h : asset.priceChangePercent24h;
+                      const up = pct >= 0;
+                      const cat = getCategoryInfo(asset.category);
+                      return (
+                        <TouchableOpacity
+                          key={asset.id}
+                          style={styles.moverCard}
+                          onPress={() => setSelectedAsset(asset)}
+                          activeOpacity={0.78}
                         >
-                          {formatPercent(pct)}
-                        </Text>
-                      </View>
-                      <Text style={styles.moverSym}>{asset.symbol.replace('.IS', '')}</Text>
-                      <Text style={styles.moverName} numberOfLines={1}>
-                        {asset.name}
-                      </Text>
-                      <Text style={styles.moverVal}>
-                        {formatMoney(asset.totalValueDisplay, currency, {
-                          hide: privacyMode,
-                          compact: true,
-                        })}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+                          <View style={styles.moverTop}>
+                            <View style={[styles.moverIcon, { backgroundColor: `${cat.color}24` }]}>
+                              <Ionicons
+                                name={cat.icon as keyof typeof Ionicons.glyphMap}
+                                size={15}
+                                color={cat.color}
+                              />
+                            </View>
+                            <Text
+                              style={[
+                                styles.moverPct,
+                                { color: up ? theme.colors.primary : theme.colors.danger },
+                              ]}
+                            >
+                              {formatPercent(pct)}
+                            </Text>
+                          </View>
+                          <Text style={styles.moverSym}>{asset.symbol.replace('.IS', '')}</Text>
+                          <Text style={styles.moverName} numberOfLines={1}>
+                            {asset.name}
+                          </Text>
+                          <Text style={styles.moverVal}>
+                            {formatMoney(asset.totalValueDisplay, currency, {
+                              hide: privacyMode,
+                              compact: true,
+                            })}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </ScrollView>
               </View>
-            </ScrollView>
-          </View>
-        )}
-
-        {/* Quick Top Holdings Preview */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>En Büyük Pozisyonlarım</Text>
-            <TouchableOpacity onPress={() => navigation.navigate('Performans')}>
-              <Text style={styles.sectionLink}>Detaylı Analiz →</Text>
-            </TouchableOpacity>
+            )}
           </View>
 
-          {topAssets.slice(0, 4).map((a) => {
-            const cat = getCategoryInfo(a.category);
-            return (
-              <TouchableOpacity
-                key={a.id}
-                style={styles.miniHolding}
-                onPress={() => setSelectedAsset(a)}
-                activeOpacity={0.75}
-              >
-                <View style={[styles.miniBarColor, { backgroundColor: cat.color }]} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.miniName} numberOfLines={1}>
-                    {a.name}
-                  </Text>
-                  <Text style={styles.miniMeta}>
-                    {cat.label} • Ağırlık %{a.weightPercent.toFixed(1)}
-                  </Text>
-                </View>
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={styles.miniVal}>
-                    {formatMoney(a.totalValueDisplay, currency, { hide: privacyMode, decimals: 0 })}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.miniPnl,
-                      { color: a.profitLossPercent >= 0 ? theme.colors.primary : theme.colors.danger },
-                    ]}
+          <View style={isDesktop ? styles.desktopColRight : undefined}>
+            {/* Hero 2: AI Daily Global News Briefing tailored to held assets */}
+            <AIBriefingCard
+              briefing={briefing}
+              loading={loadingBriefing}
+              onRefresh={refreshBriefingOnly}
+              onPressSeeAllNews={() => navigation.navigate('Haber')}
+            />
+
+            {/* Quick Top Holdings Preview */}
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>En Büyük Pozisyonlarım</Text>
+                <TouchableOpacity onPress={() => navigation.navigate('Analiz')}>
+                  <Text style={styles.sectionLink}>Detaylı Analiz →</Text>
+                </TouchableOpacity>
+              </View>
+
+              {topAssets.slice(0, 4).map((a) => {
+                const cat = getCategoryInfo(a.category);
+                return (
+                  <TouchableOpacity
+                    key={a.id}
+                    style={styles.miniHolding}
+                    onPress={() => setSelectedAsset(a)}
+                    activeOpacity={0.75}
                   >
-                    {formatPercent(a.profitLossPercent)}
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            );
-          })}
+                    <View style={[styles.miniBarColor, { backgroundColor: cat.color }]} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.miniName} numberOfLines={1}>
+                        {a.name}
+                      </Text>
+                      <Text style={styles.miniMeta} numberOfLines={1}>
+                        {cat.label} • Ağırlık %{a.weightPercent.toFixed(1)}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={styles.miniVal}>
+                        {formatMoney(a.totalValueDisplay, currency, { hide: privacyMode, decimals: 0 })}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.miniPnl,
+                          { color: a.profitLossPercent >= 0 ? theme.colors.primary : theme.colors.danger },
+                        ]}
+                      >
+                        {formatPercent(a.profitLossPercent)}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
         </View>
       </ScrollView>
 
@@ -318,9 +335,21 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingTop: 10,
     paddingBottom: 32,
+  },
+  desktopGrid: {
+    flexDirection: 'row',
+    gap: 20,
+    alignItems: 'flex-start',
+  },
+  desktopColLeft: {
+    flex: 1.05,
+    minWidth: 0,
+  },
+  desktopColRight: {
+    flex: 1,
+    minWidth: 0,
   },
   brandRow: {
     flexDirection: 'row',

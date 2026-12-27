@@ -15,9 +15,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { AssetCategory, NewsArticle } from '../types';
 import { theme } from '../theme/theme';
 import { api } from '../services/api';
+import { useResponsive } from '../hooks/useResponsive';
 import { CATEGORIES, formatRelativeTime } from '../utils/format';
 
 export const NewsScreen: React.FC = () => {
+  const { contentMaxWidth, horizontalPadding } = useResponsive();
   const [onlyMine, setOnlyMine] = useState(true);
   const [category, setCategory] = useState<AssetCategory | 'all'>('all');
   const [articles, setArticles] = useState<NewsArticle[]>([]);
@@ -108,7 +110,8 @@ export const NewsScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.header}>
+      <View style={{ flex: 1, width: '100%', maxWidth: contentMaxWidth, alignSelf: 'center' }}>
+      <View style={[styles.header, { paddingHorizontal: horizontalPadding }]}>
         <Text style={styles.title}>Global & Portföy Haberleri</Text>
         <Text style={styles.subtitle}>Varlıklarınıza göre AI ile etiketlenmiş güncel piyasa akışı</Text>
       </View>
@@ -193,6 +196,7 @@ export const NewsScreen: React.FC = () => {
           }
         />
       )}
+      </View>
     </SafeAreaView>
   );
 };

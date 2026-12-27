@@ -377,6 +377,47 @@ export const dbRepo = {
     db.prepare('UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?').run(userId);
   },
 
+  getActiveSessions(userId: string): Array<{
+    id: string;
+    tokenHash: string;
+    ipMasked: string;
+    userAgent: string;
+    createdAt: string;
+    expiresAt: string;
+  }> {
+    initDatabase();
+    const now = new Date().toISOString();
+    const rows = db
+      .prepare(
+        'SELECT id, token_hash, ip_masked, user_agent, created_at, expires_at FROM refresh_tokens WHERE user_id = ? AND revoked = 0 AND expires_at > ? ORDER BY created_at DESC LIMIT 20'
+      )
+      .all(userId, now) as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      tokenHash: String(r.token_hash),
+      ipMasked: String(r.ip_masked || 'gizli'),
+      userAgent: String(r.user_agent || 'Bilinmeyen Cihaz'),
+      createdAt: String(r.created_at),
+      expiresAt: String(r.expires_at),
+    }));
+  },
+
+  revokeSessionById(userId: string, sessionId: string): boolean {
+    initDatabase();
+    const res = db
+      .prepare('UPDATE refresh_tokens SET revoked = 1 WHERE id = ? AND user_id = ?')
+      .run(sessionId, userId);
+    return Number(res.changes) > 0;
+  },
+
+  revokeOtherSessions(userId: string, keepTokenHash: string): number {
+    initDatabase();
+    const res = db
+      .prepare('UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ? AND token_hash != ? AND revoked = 0')
+      .run(userId, keepTokenHash);
+    return Number(res.changes);
+  },
+
   // --- SECURITY AUDIT LOGS ---
   addAuditLog(userId: string, event: string, ipMasked: string, userAgent: string): void {
     initDatabase();

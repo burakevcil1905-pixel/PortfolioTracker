@@ -260,6 +260,87 @@ authRouter.post('/logout-all', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+function parseDeviceLabel(ua: string): string {
+  const lower = ua.toLowerCase();
+  let os = 'Bilinmeyen Cihaz';
+  if (lower.includes('iphone')) os = 'iPhone';
+  else if (lower.includes('ipad')) os = 'iPad';
+  else if (lower.includes('android')) os = 'Android';
+  else if (lower.includes('macintosh') || lower.includes('mac os')) os = 'macOS';
+  else if (lower.includes('windows')) os = 'Windows';
+  else if (lower.includes('linux')) os = 'Linux';
+
+  let browser = '';
+  if (lower.includes('expo')) browser = 'Expo App';
+  else if (lower.includes('edg/')) browser = 'Edge';
+  else if (lower.includes('chrome') && !lower.includes('edg')) browser = 'Chrome';
+  else if (lower.includes('safari') && !lower.includes('chrome')) browser = 'Safari';
+  else if (lower.includes('firefox')) browser = 'Firefox';
+
+  return browser ? `${os} • ${browser}` : os;
+}
+
+/**
+ * POST /api/auth/sessions (Authenticated)
+ * Lists all active devices for this user; tags the current device cleanly
+ */
+authRouter.post('/sessions', requireAuth, (req, res) => {
+  const userId = req.user!.id;
+  const currentRaw = typeof req.body?.currentRefreshToken === 'string' ? req.body.currentRefreshToken.trim() : '';
+  const currentHash = currentRaw ? hashToken(currentRaw) : '';
+
+  const sessions = dbRepo.getActiveSessions(userId).map((s) => ({
+    id: s.id,
+    device: parseDeviceLabel(s.userAgent),
+    ipMasked: s.ipMasked,
+    createdAt: s.createdAt,
+    expiresAt: s.expiresAt,
+    isCurrent: Boolean(currentHash && s.tokenHash === currentHash),
+  }));
+
+  res.json({ items: sessions });
+});
+
+/**
+ * DELETE /api/auth/sessions/:id (Authenticated)
+ * Revokes a single device session without logging out current device
+ */
+authRouter.delete('/sessions/:id', requireAuth, (req, res) => {
+  const ok = dbRepo.revokeSessionById(req.user!.id, String(req.params.id));
+  if (!ok) {
+    res.status(404).json({ error: 'Oturum bulunamadı.' });
+    return;
+  }
+  dbRepo.addAuditLog(
+    req.user!.id,
+    'CIHAZ_OTURUMU_SONLANDIRILDI',
+    maskIp(getClientIp(req)),
+    String(req.headers['user-agent'] || 'Bilinmiyor')
+  );
+  res.json({ ok: true });
+});
+
+/**
+ * POST /api/auth/logout-others (Authenticated)
+ * Revokes ALL OTHER devices while keeping THIS device safely signed in
+ */
+authRouter.post('/logout-others', requireAuth, (req, res) => {
+  const userId = req.user!.id;
+  const currentRaw = typeof req.body?.currentRefreshToken === 'string' ? req.body.currentRefreshToken.trim() : '';
+  if (!currentRaw) {
+    res.status(400).json({ error: 'Mevcut oturum belirteci eksik.' });
+    return;
+  }
+  const revokedCount = dbRepo.revokeOtherSessions(userId, hashToken(currentRaw));
+  dbRepo.addAuditLog(
+    userId,
+    'DIGER_CIHAZLARDAN_CIKIS',
+    maskIp(getClientIp(req)),
+    String(req.headers['user-agent'] || 'Bilinmiyor')
+  );
+  res.json({ ok: true, revokedCount });
+});
+
 /**
  * GET /api/auth/me (Authenticated)
  */

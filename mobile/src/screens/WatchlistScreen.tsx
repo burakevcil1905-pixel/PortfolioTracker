@@ -19,6 +19,7 @@ import { AssetCategory, PriceQuote, SearchSymbolResult, WatchlistItem } from '..
 import { theme } from '../theme/theme';
 import { api } from '../services/api';
 import { usePortfolio } from '../context/PortfolioContext';
+import { useResponsive } from '../hooks/useResponsive';
 import { CATEGORIES, formatMoney, formatPercent, formatRelativeTime, getCategoryInfo } from '../utils/format';
 
 const LIVE_CATEGORIES = CATEGORIES.filter((c) => !c.isManual);
@@ -160,6 +161,7 @@ const WatchlistRow: React.FC<WatchlistRowProps> = React.memo(({ item, liveQuote,
 
 export const WatchlistScreen: React.FC = () => {
   const { liveQuotes, wsConnected, lastSyncAt } = usePortfolio();
+  const { contentMaxWidth, horizontalPadding, isMobile } = useResponsive();
 
   const [category, setCategory] = useState<AssetCategory | 'all'>('all');
   const [items, setItems] = useState<WatchlistItem[]>([]);
@@ -261,8 +263,9 @@ export const WatchlistScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={{ flex: 1, width: '100%', maxWidth: contentMaxWidth, alignSelf: 'center' }}>
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingHorizontal: horizontalPadding }]}>
         <View style={{ flex: 1 }}>
           <View style={styles.titleRow}>
             <Text style={styles.title}>Canlı İzleme</Text>
@@ -363,8 +366,13 @@ export const WatchlistScreen: React.FC = () => {
 
       {/* Search & Add Ticker Modal */}
       <Modal visible={addOpen} animationType="slide" transparent onRequestClose={() => setAddOpen(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
+        <View style={[styles.modalOverlay, !isMobile && { justifyContent: 'center', padding: 20 }]}>
+          <View
+            style={[
+              styles.modalSheet,
+              !isMobile && { maxWidth: 520, width: '100%', alignSelf: 'center', borderRadius: 24 },
+            ]}
+          >
             <View style={styles.handle} />
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Canlı Takibe Varlık Ekle</Text>
@@ -459,6 +467,7 @@ export const WatchlistScreen: React.FC = () => {
           </View>
         </View>
       </Modal>
+      </View>
     </SafeAreaView>
   );
 };

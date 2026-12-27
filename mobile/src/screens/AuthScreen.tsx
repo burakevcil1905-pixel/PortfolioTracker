@@ -389,12 +389,15 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     justifyContent: 'center',
-    paddingHorizontal: 18,
+    alignItems: 'center',
+    paddingHorizontal: 16,
     paddingVertical: 24,
   },
   brandBlock: {
     alignItems: 'center',
     marginBottom: 22,
+    width: '100%',
+    maxWidth: 440,
   },
   logoCircle: {
     width: 60,
@@ -417,6 +420,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   card: {
+    width: '100%',
+    maxWidth: 440,
     backgroundColor: theme.colors.card,
     borderRadius: theme.radius.xl,
     padding: 20,

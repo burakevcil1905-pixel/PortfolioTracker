@@ -250,3 +250,12 @@ export interface SecurityAuditLog {
   userAgent: string;
   createdAt: string;
 }
+
+export interface ActiveSession {
+  id: string;
+  device: string;
+  ipMasked: string;
+  createdAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}

@@ -14,6 +14,7 @@ import { PortfolioAnalytics, TimeRange } from '../types';
 import { theme } from '../theme/theme';
 import { api } from '../services/api';
 import { usePortfolio } from '../context/PortfolioContext';
+import { useResponsive } from '../hooks/useResponsive';
 import { formatMoney, formatPercent, getCategoryInfo } from '../utils/format';
 import { PerformanceChart } from '../components/PerformanceChart';
 import { AllocationDonut } from '../components/AllocationDonut';
@@ -28,6 +29,7 @@ const RANGES: Array<{ key: TimeRange; label: string }> = [
 
 export const PerformanceScreen: React.FC = () => {
   const { currency, privacyMode, portfolioVersion } = usePortfolio();
+  const { isDesktop, contentMaxWidth, horizontalPadding } = useResponsive();
   const [range, setRange] = useState<TimeRange>('1M');
   const [data, setData] = useState<PortfolioAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
@@ -58,7 +60,15 @@ export const PerformanceScreen: React.FC = () => {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingHorizontal: horizontalPadding,
+            maxWidth: contentMaxWidth,
+            width: '100%',
+            alignSelf: 'center',
+          },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -192,58 +202,59 @@ export const PerformanceScreen: React.FC = () => {
               </View>
             )}
 
-            {/* Category Distribution Donut */}
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Varlık Sınıfı Dağılımı</Text>
-              <AllocationDonut
-                allocations={data.allocations}
-                currency={currency}
-                privacyMode={privacyMode}
-                diversificationScore={data.diversificationScore}
-              />
-            </View>
+            {/* Category Distribution Donut & Per-Asset PnL (2-col on Desktop) */}
+            <View style={isDesktop ? { flexDirection: 'row', gap: 16, alignItems: 'flex-start' } : undefined}>
+              <View style={[styles.card, isDesktop && { flex: 1 }]}>
+                <Text style={styles.cardTitle}>Varlık Sınıfı Dağılımı</Text>
+                <AllocationDonut
+                  allocations={data.allocations}
+                  currency={currency}
+                  privacyMode={privacyMode}
+                  diversificationScore={data.diversificationScore}
+                />
+              </View>
 
-            {/* Per-Asset P&L Horizontal Bars */}
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Varlık Bazlı Kâr / Zarar Analizi</Text>
-              <View style={{ gap: 12 }}>
-                {data.assetPnL.map((item) => {
-                  const pos = item.profitLoss >= 0;
-                  const barPct = Math.max(6, (Math.abs(item.profitLoss) / maxAbsPnL) * 100);
-                  const cat = getCategoryInfo(item.category);
-                  return (
-                    <View key={item.id}>
-                      <View style={styles.barHeader}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-                          <View style={[styles.miniDot, { backgroundColor: cat.color }]} />
-                          <Text style={styles.barName} numberOfLines={1}>
-                            {item.name}
+              <View style={[styles.card, isDesktop && { flex: 1 }]}>
+                <Text style={styles.cardTitle}>Varlık Bazlı Kâr / Zarar Analizi</Text>
+                <View style={{ gap: 12 }}>
+                  {data.assetPnL.map((item) => {
+                    const pos = item.profitLoss >= 0;
+                    const barPct = Math.max(6, (Math.abs(item.profitLoss) / maxAbsPnL) * 100);
+                    const cat = getCategoryInfo(item.category);
+                    return (
+                      <View key={item.id}>
+                        <View style={styles.barHeader}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
+                            <View style={[styles.miniDot, { backgroundColor: cat.color }]} />
+                            <Text style={styles.barName} numberOfLines={1}>
+                              {item.name}
+                            </Text>
+                          </View>
+                          <Text
+                            style={[
+                              styles.barVal,
+                              { color: pos ? theme.colors.primary : theme.colors.danger },
+                            ]}
+                          >
+                            {formatMoney(item.profitLoss, currency, { hide: privacyMode, compact: true })} (
+                            {formatPercent(item.profitLossPercent)})
                           </Text>
                         </View>
-                        <Text
-                          style={[
-                            styles.barVal,
-                            { color: pos ? theme.colors.primary : theme.colors.danger },
-                          ]}
-                        >
-                          {formatMoney(item.profitLoss, currency, { hide: privacyMode, compact: true })} (
-                          {formatPercent(item.profitLossPercent)})
-                        </Text>
+                        <View style={styles.barTrack}>
+                          <View
+                            style={[
+                              styles.barFill,
+                              {
+                                width: `${barPct}%`,
+                                backgroundColor: pos ? theme.colors.primary : theme.colors.danger,
+                              },
+                            ]}
+                          />
+                        </View>
                       </View>
-                      <View style={styles.barTrack}>
-                        <View
-                          style={[
-                            styles.barFill,
-                            {
-                              width: `${barPct}%`,
-                              backgroundColor: pos ? theme.colors.primary : theme.colors.danger,
-                            },
-                          ]}
-                        />
-                      </View>
-                    </View>
-                  );
-                })}
+                    );
+                  })}
+                </View>
               </View>
             </View>
           </>
