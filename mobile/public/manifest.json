@@ -1,0 +1,19 @@
+{
+  "name": "VarlıkPulse — Portföy & Canlı Piyasa",
+  "short_name": "VarlıkPulse",
+  "description": "Hisse, kripto, altın, döviz, gayrimenkul ve araçlarınız için canlı fiyat ve AI haber özetli portföy uygulaması.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0A0D14",
+  "theme_color": "#0A0D14",
+  "icons": [
+    {
+      "src": "/app-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: varlikpulse
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "4000"
+      - key: PRICE_REFRESH_INTERVAL_MS
+        value: "15000"
+      - key: GEMINI_API_KEY
+        sync: false

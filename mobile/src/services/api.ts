@@ -20,8 +20,14 @@ function resolveBackendBaseUrl(): string {
   if (envUrl) return envUrl.replace(/\/$/, '');
 
   if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined' && window.location?.hostname) {
-      return `http://${window.location.hostname}:4000`;
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      const { hostname, port, origin } = window.location;
+      const isLocal = hostname === 'localhost' || hostname === '127.0.0.1';
+      // When served from cloud (Render/Railway/Fly) or directly from backend :4000, use same origin
+      if (!isLocal || port === '4000') {
+        return origin.replace(/\/$/, '');
+      }
+      return `http://${hostname}:4000`;
     }
     return 'http://localhost:4000';
   }

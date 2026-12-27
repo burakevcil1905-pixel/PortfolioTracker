@@ -13,5 +13,7 @@ export const config = {
   forexCacheTtlMs: Number(process.env.FOREX_CACHE_TTL_MS || 30000),
   staleCacheTtlMs: Number(process.env.STALE_CACHE_TTL_MS || 300000),
   newsCacheTtlMs: Number(process.env.NEWS_CACHE_TTL_MS || 300000),
-  dbPath: path.resolve(process.cwd(), 'data', 'portfolio.sqlite'),
+  dbPath: process.env.DB_PATH
+    ? path.resolve(process.env.DB_PATH)
+    : path.resolve(process.cwd(), 'data', 'portfolio.sqlite'),
 };
