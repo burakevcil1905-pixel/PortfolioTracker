@@ -1,0 +1,17 @@
+import dotenv from 'dotenv';
+import path from 'path';
+
+dotenv.config();
+
+export const config = {
+  port: Number(process.env.PORT || 4000),
+  geminiApiKey: process.env.GEMINI_API_KEY || '',
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+  priceRefreshIntervalMs: Number(process.env.PRICE_REFRESH_INTERVAL_MS || 15000),
+  cryptoCacheTtlMs: Number(process.env.CRYPTO_CACHE_TTL_MS || 15000),
+  stockCacheTtlMs: Number(process.env.STOCK_CACHE_TTL_MS || 30000),
+  forexCacheTtlMs: Number(process.env.FOREX_CACHE_TTL_MS || 30000),
+  staleCacheTtlMs: Number(process.env.STALE_CACHE_TTL_MS || 300000),
+  newsCacheTtlMs: Number(process.env.NEWS_CACHE_TTL_MS || 300000),
+  dbPath: path.resolve(process.cwd(), 'data', 'portfolio.sqlite'),
+};

@@ -1,0 +1,15 @@
+{
+  "name": "varlikpulse-portfolio-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cross-platform (iOS & Android) real-time multi-asset portfolio tracker with AI global news briefing",
+  "scripts": {
+    "dev:backend": "npm --prefix backend run dev",
+    "start:backend": "npm --prefix backend run start",
+    "dev:mobile": "npm --prefix mobile run start",
+    "web:mobile": "npm --prefix mobile run web",
+    "android": "npm --prefix mobile run android",
+    "ios": "npm --prefix mobile run ios",
+    "typecheck": "npm --prefix backend run typecheck && npm --prefix mobile run typecheck"
+  }
+}
